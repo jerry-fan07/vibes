@@ -1,0 +1,61 @@
+/**
+ * Vibes design tokens — "Aura minimal" (plan.md §1).
+ * Warm paper ground, Newsreader serif at large sizes, IBM Plex Mono for the
+ * status layer. No bubbles, no avatars, no spinner. The aura state machine
+ * mutates these variables; components only ever read them.
+ */
+
+:root {
+  /* Ground & ink */
+  --ground: #f3f1ec;
+  --ground-raised: #faf9f6;
+  --ink: #211e19;
+  --ink-soft: #5f5a4e; /* darkened from the mock's #96907F for WCAG AA */
+  --ink-faint: #8d8779;
+  --hairline: rgba(33, 30, 25, 0.12);
+
+  /* Type */
+  --font-serif: "Newsreader", "Iowan Old Style", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --size-answer: 30px;
+  --size-answer-mobile: 22px;
+  --size-body: 17px;
+  --size-status: 12.5px;
+  --leading-answer: 1.42;
+
+  /* Aura state palettes (calm / listening / thinking / warm-settled).
+     Chosen to read identically under plain alpha compositing — no blend
+     modes on animated elements (§5.2). */
+  --aura-calm-a: #dfe5e3;
+  --aura-calm-b: #e9e3d8;
+  --aura-listen-a: #c9d6dd;
+  --aura-listen-b: #dfd9ce;
+  --aura-think-a: #cfc3dc;
+  --aura-think-b: #e2cdb9;
+  --aura-warm-a: #e8d3b8;
+  --aura-warm-b: #dfc9c2;
+
+  /* Status accents (the lowercase status word + hairlines) */
+  --status-listening: #5b7285;
+  --status-thinking: #71618c;
+  --status-settled: #7a6a4f;
+
+  /* Claim statuses — never colour-only: each pairs with a text label in
+     BOARD and a *distinct* underline style in READ (§8):
+       documented = solid, inferred = dashed, speculative = dotted. */
+  --claim-documented: #3e6b52;
+  --claim-inferred: #8a6d3b;
+  --claim-speculative: #96524a;
+  --claim-unresolved: #5b7285;
+
+  /* Reactivity written by the analyser loop — one variable, on the root
+     (§5.2). Level 0..1, centroid 0..1. */
+  --level: 0;
+  --centroid: 0.5;
+
+  /* Layout */
+  --col-reading: 68ch;
+  --rail-width: 300px;
+  --radius: 10px;
+  --gap: 20px;
+}

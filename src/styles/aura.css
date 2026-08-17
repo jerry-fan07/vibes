@@ -1,0 +1,311 @@
+/**
+ * Aura wash — plan.md §5.2.
+ *
+ * Two paths, one stylesheet:
+ *
+ *  - Baseline (default): four pre-composed layers (calm / listen / think /
+ *    warm). Each layer is exactly ONE absolutely-positioned element whose
+ *    `background-image` is a small set of already-soft radial gradients, with
+ *    a *static* ≤24px blur on top. Drift is `transform: translate3d()/scale()`
+ *    keyframes only. State changes are `opacity` crossfades driven purely by
+ *    the `data-aura-state` attribute — zero JS per frame.
+ *
+ *  - Reactive: a single 240×160 canvas, CSS-scaled to fill. The browser's
+ *    bilinear upscale is the blur; no gaussian pass at all.
+ *
+ * Hard rules (these are performance constraints, not preferences):
+ *   · Animate only `transform` and `opacity`. Never `filter`, `width`, `top`,
+ *     `box-shadow`, or `background-position`.
+ *   · `filter` is set once at first paint and never mutated.
+ *   · No `mix-blend-mode` anywhere — the token palette is chosen so plain
+ *     alpha compositing reads correctly over the warm paper ground.
+ */
+
+/* ------------------------------------------------------------------ */
+/* Container                                                          */
+/* ------------------------------------------------------------------ */
+
+.aura {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  /* Paint is clipped to the container: the compositor never has to consider
+     the (deliberately oversized) layers when anything else invalidates. */
+  contain: paint;
+  will-change: transform, opacity;
+}
+
+/* ------------------------------------------------------------------ */
+/* Baseline layers                                                    */
+/* ------------------------------------------------------------------ */
+
+.aura-layer {
+  position: absolute;
+  /* Oversized just enough that the drift keyframes (≤3.5% translate, ≤1.1
+     scale) can never pull a hard edge into view. Kept tight on purpose: each
+     layer is a composited texture, and 25% bleed at 1440p is real memory. */
+  inset: -12%;
+  opacity: 0;
+  background-repeat: no-repeat;
+  /* Small blur on an already-soft gradient. Set once. Never animated. */
+  filter: blur(24px);
+  transition: opacity 1200ms ease;
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
+}
+
+/* --- calm (idle, and the bed under every other state) --------------- */
+.aura-layer--calm {
+  background-image:
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      color-mix(in srgb, var(--aura-calm-a) 88%, transparent) 0%,
+      color-mix(in srgb, var(--aura-calm-a) 44%, transparent) 40%,
+      transparent 72%
+    ),
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      color-mix(in srgb, var(--aura-calm-b) 82%, transparent) 0%,
+      color-mix(in srgb, var(--aura-calm-b) 38%, transparent) 44%,
+      transparent 74%
+    ),
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      color-mix(in srgb, var(--aura-calm-a) 62%, transparent) 0%,
+      color-mix(in srgb, var(--aura-calm-a) 26%, transparent) 46%,
+      transparent 76%
+    );
+  background-position:
+    8% 4%,
+    84% 0%,
+    46% 22%;
+  background-size:
+    76vmax 76vmax,
+    64vmax 64vmax,
+    90vmax 90vmax;
+  animation: aura-drift-a 52s ease-in-out infinite alternate;
+}
+
+/* --- listening (a cooler, brighter tint laid over calm) ------------- */
+.aura-layer--listen {
+  background-image:
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      color-mix(in srgb, var(--aura-listen-a) 86%, transparent) 0%,
+      color-mix(in srgb, var(--aura-listen-a) 40%, transparent) 42%,
+      transparent 72%
+    ),
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      color-mix(in srgb, var(--aura-listen-b) 78%, transparent) 0%,
+      color-mix(in srgb, var(--aura-listen-b) 34%, transparent) 46%,
+      transparent 76%
+    ),
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      color-mix(in srgb, var(--aura-listen-a) 58%, transparent) 0%,
+      color-mix(in srgb, var(--aura-listen-a) 24%, transparent) 44%,
+      transparent 74%
+    );
+  background-position:
+    18% 0%,
+    72% 8%,
+    52% 30%;
+  background-size:
+    72vmax 72vmax,
+    82vmax 82vmax,
+    62vmax 62vmax;
+  animation: aura-drift-b 46s ease-in-out infinite alternate;
+}
+
+/* --- thinking ------------------------------------------------------- */
+.aura-layer--think {
+  background-image:
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      color-mix(in srgb, var(--aura-think-a) 84%, transparent) 0%,
+      color-mix(in srgb, var(--aura-think-a) 38%, transparent) 42%,
+      transparent 72%
+    ),
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      color-mix(in srgb, var(--aura-think-b) 80%, transparent) 0%,
+      color-mix(in srgb, var(--aura-think-b) 34%, transparent) 44%,
+      transparent 74%
+    ),
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      color-mix(in srgb, var(--aura-think-a) 60%, transparent) 0%,
+      color-mix(in srgb, var(--aura-think-a) 24%, transparent) 46%,
+      transparent 76%
+    );
+  background-position:
+    4% 10%,
+    88% 2%,
+    56% 26%;
+  background-size:
+    68vmax 68vmax,
+    74vmax 74vmax,
+    88vmax 88vmax;
+  animation: aura-drift-c 38s ease-in-out infinite alternate;
+}
+
+/* --- settled (warm) ------------------------------------------------- */
+.aura-layer--warm {
+  background-image:
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      color-mix(in srgb, var(--aura-warm-a) 86%, transparent) 0%,
+      color-mix(in srgb, var(--aura-warm-a) 40%, transparent) 42%,
+      transparent 72%
+    ),
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      color-mix(in srgb, var(--aura-warm-b) 78%, transparent) 0%,
+      color-mix(in srgb, var(--aura-warm-b) 32%, transparent) 46%,
+      transparent 76%
+    ),
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      color-mix(in srgb, var(--aura-warm-a) 56%, transparent) 0%,
+      color-mix(in srgb, var(--aura-warm-a) 22%, transparent) 44%,
+      transparent 74%
+    );
+  background-position:
+    14% 2%,
+    80% 12%,
+    44% 28%;
+  background-size:
+    80vmax 80vmax,
+    66vmax 66vmax,
+    86vmax 86vmax;
+  animation: aura-drift-d 58s ease-in-out infinite alternate;
+}
+
+/* ------------------------------------------------------------------ */
+/* Drift — transform only, 38–58s loops                               */
+/* ------------------------------------------------------------------ */
+
+@keyframes aura-drift-a {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-2.5%, 2%, 0) scale(1.07);
+  }
+  100% {
+    transform: translate3d(3%, -1.5%, 0) scale(1.02);
+  }
+}
+
+@keyframes aura-drift-b {
+  0% {
+    transform: translate3d(1.5%, -1%, 0) scale(1.03);
+  }
+  50% {
+    transform: translate3d(-3%, 1.5%, 0) scale(1.09);
+  }
+  100% {
+    transform: translate3d(2%, 2.5%, 0) scale(1);
+  }
+}
+
+@keyframes aura-drift-c {
+  0% {
+    transform: translate3d(-1.5%, 1%, 0) scale(1.04);
+  }
+  50% {
+    transform: translate3d(3.5%, -2%, 0) scale(1.1);
+  }
+  100% {
+    transform: translate3d(-2%, 2%, 0) scale(1.01);
+  }
+}
+
+@keyframes aura-drift-d {
+  0% {
+    transform: translate3d(2%, 1.5%, 0) scale(1.02);
+  }
+  50% {
+    transform: translate3d(-2%, -2%, 0) scale(1.08);
+  }
+  100% {
+    transform: translate3d(1%, 2%, 0) scale(1.03);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* State machine — opacity crossfades only                            */
+/* Kept subtle: this is a wash behind warm paper, not a screensaver.  */
+/* ------------------------------------------------------------------ */
+
+.aura[data-aura-state="idle"] .aura-layer--calm {
+  opacity: 0.42;
+}
+
+.aura[data-aura-state="listening"] .aura-layer--calm {
+  opacity: 0.5;
+}
+.aura[data-aura-state="listening"] .aura-layer--listen {
+  opacity: 0.38;
+}
+
+.aura[data-aura-state="thinking"] .aura-layer--calm {
+  opacity: 0.18;
+}
+.aura[data-aura-state="thinking"] .aura-layer--think {
+  opacity: 0.5;
+}
+
+.aura[data-aura-state="settled"] .aura-layer--calm {
+  opacity: 0.2;
+}
+.aura[data-aura-state="settled"] .aura-layer--warm {
+  opacity: 0.52;
+}
+
+/* ------------------------------------------------------------------ */
+/* Reactive canvas                                                    */
+/* ------------------------------------------------------------------ */
+
+/* The element is 240×160 device pixels (set as attributes in JS) stretched to
+   fill — the bilinear upscale IS the blur. No filter, no blend mode. */
+.aura-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 900ms ease;
+  will-change: opacity;
+}
+
+/* ORDER IS LOAD-BEARING: these rules have the same specificity as the
+   `data-aura-state` rules above and must win, so they stay last. */
+.aura[data-aura-mode="reactive"] .aura-layer {
+  opacity: 0;
+  /* No compositor ticks for invisible content while the canvas is driving. */
+  animation-play-state: paused;
+}
+
+.aura[data-aura-mode="reactive"] .aura-canvas {
+  opacity: 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Reduced motion — freeze the drift, keep the colour                 */
+/* ------------------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  .aura-layer {
+    animation: none;
+    transform: none;
+  }
+
+  .aura-layer,
+  .aura-canvas {
+    transition-duration: 200ms;
+  }
+}

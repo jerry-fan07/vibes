@@ -1,0 +1,424 @@
+/* Evidence rail + the PDF citation viewer.
+   The rail is borderless — one hairline divides it from the reading column and
+   nothing else draws a box. The ledger at its foot is the trust surface of a
+   BYOK app: tiny, but tabular and exact. */
+
+/* -------------------------------------------------------------- the rail */
+
+.rail {
+  flex: 0 0 var(--rail-width);
+  width: var(--rail-width);
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 22px 18px 18px;
+  border-right: 1px solid var(--hairline);
+  background: transparent;
+}
+
+.rail-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.rail-head-title {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.rail-clear {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+  transition: color 180ms ease;
+}
+
+.rail-clear:hover {
+  color: var(--ink);
+}
+
+.rail-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.rail-empty {
+  margin: 6px 0 0;
+  color: var(--ink-faint);
+}
+
+.rail-row {
+  position: relative;
+}
+
+/* Full-bleed hit target sitting *behind* the row's own links and buttons, so a
+   click anywhere neutral toggles the source filter while the title link and
+   the remove × keep their own behaviour. */
+.rail-row-hit {
+  position: absolute;
+  inset: 1px -8px;
+  z-index: 0;
+  border-radius: 6px;
+  transition: background-color 180ms ease;
+}
+
+.rail-row-hit:hover {
+  background: rgba(33, 30, 25, 0.035);
+}
+
+.rail-row.is-active .rail-row-hit {
+  background: rgba(33, 30, 25, 0.055);
+}
+
+.rail-row.is-active::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--status-listening);
+  z-index: 1;
+}
+
+.rail-row-body {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+  display: grid;
+  grid-template-columns: 1.35em minmax(0, 1fr) auto;
+  column-gap: 8px;
+  row-gap: 2px;
+  align-items: baseline;
+  padding: 9px 0;
+}
+
+.rail-marker {
+  grid-column: 1;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  line-height: 1.35;
+}
+
+.rail-title {
+  grid-column: 2;
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--ink);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.rail-title--link,
+.rail-title--open {
+  pointer-events: auto;
+  display: block;
+  width: 100%;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  text-decoration-color: var(--hairline);
+  transition: text-decoration-color 180ms ease;
+}
+
+.rail-title--link:hover,
+.rail-title--open:hover {
+  text-decoration-color: var(--ink-soft);
+}
+
+.rail-count {
+  grid-column: 2 / -1;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-count.is-unused {
+  color: var(--ink-faint);
+  font-style: normal;
+}
+
+.rail-remove {
+  grid-column: 3;
+  grid-row: 1;
+  pointer-events: auto;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1;
+  color: transparent;
+  padding: 1px 3px;
+  transition: color 180ms ease;
+}
+
+.rail-row:hover .rail-remove,
+.rail-remove:focus-visible {
+  color: var(--ink-faint);
+}
+
+.rail-remove:hover {
+  color: var(--ink);
+}
+
+.rail-context {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-spacer {
+  flex: 1 1 auto;
+  min-height: 18px;
+}
+
+/* ------------------------------------------------------------- the ledger */
+
+.rail-ledger {
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+}
+
+.rail-ledger-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
+  color: var(--ink-soft);
+}
+
+.rail-ledger-total-usd {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-ledger-toggle {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  color: var(--ink-faint);
+  transition: color 180ms ease;
+}
+
+.rail-ledger-toggle:hover {
+  color: var(--ink-soft);
+}
+
+.rail-ledger-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 26vh;
+  overflow-y: auto;
+}
+
+.rail-ledger-line {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-ledger-kind {
+  color: var(--ink);
+}
+
+.rail-ledger-cache {
+  color: var(--status-settled);
+}
+
+.rail-ledger-usd {
+  color: var(--ink);
+}
+
+/* -------------------------------------------------- pdf citation viewer */
+
+@keyframes pdfview-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pdfview-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.pdfview {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  background: rgba(33, 30, 25, 0.42);
+  animation: pdfview-in 180ms ease-out;
+}
+
+.pdfview-sheet {
+  display: flex;
+  flex-direction: column;
+  width: min(820px, 100%);
+  max-height: 100%;
+  background: var(--ground-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  animation: pdfview-sheet-in 200ms ease-out;
+  outline: none;
+  overflow: hidden;
+}
+
+.pdfview-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.pdfview-title {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdfview-page {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+  margin-right: auto;
+}
+
+.pdfview-close {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  line-height: 1;
+  color: var(--ink-faint);
+  padding: 2px 4px;
+  transition: color 180ms ease;
+}
+
+.pdfview-close:hover {
+  color: var(--ink);
+}
+
+.pdfview-canvas-holder {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px;
+  background: var(--ground);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.pdfview-canvas {
+  display: block;
+  max-width: 100%;
+  border: 1px solid var(--hairline);
+  background: #fff;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.pdfview-canvas.is-ready {
+  opacity: 1;
+}
+
+.pdfview-loading,
+.pdfview-error {
+  margin: 0;
+  color: var(--ink-faint);
+  text-align: center;
+}
+
+.pdfview-error {
+  color: var(--claim-speculative);
+}
+
+.pdfview-cited {
+  margin: 0;
+  padding: 14px 18px 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.pdfview-cited-text {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.pdfview-cited-cap {
+  margin-top: 7px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+@media (max-width: 768px) {
+  .rail {
+    position: static;
+    width: 100%;
+    flex: 1 1 auto;
+    height: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .pdfview {
+    padding: 12px;
+  }
+}

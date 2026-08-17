@@ -1,0 +1,68 @@
+[package]
+name = "vibes"
+version = "0.1.0"
+description = "Vibes — desktop shell (Tauri v2)"
+edition = "2021"
+# Keep in sync with the Vite app's package.json version if that ever matters
+# for release tooling; they are independent today.
+
+# See https://v2.tauri.app/reference/config/ for tauri.conf.json.
+# See https://tauri.app/develop/ for the general Tauri v2 project layout.
+
+[lib]
+# Exposes `run()` from lib.rs so both a normal binary (main.rs) and, if we
+# ever add mobile targets, a cdylib entry point can share one Tauri app
+# builder. This mirrors the layout `cargo create-tauri-app` generates.
+name = "vibes_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+path = "src/lib.rs"
+
+[[bin]]
+name = "vibes"
+path = "src/main.rs"
+
+[build-dependencies]
+# Reads tauri.conf.json at build time and generates the context passed to
+# tauri::Builder — required boilerplate for every Tauri v2 crate.
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# --- Tauri core -----------------------------------------------------------
+# No extra features requested here: we do our own HTTP via reqwest (see
+# below) rather than tauri-plugin-http, so the webview never needs CORS
+# exemptions and the Anthropic API key never has to reach the frontend.
+tauri = { version = "2", features = [] }
+
+# --- OS keychain ------------------------------------------------------------
+# keyring 3.x wraps Keychain Services (macOS), Credential Manager (Windows),
+# and Secret Service / libsecret (Linux) behind one API. This is where the
+# Anthropic API key lives on desktop instead of localStorage.
+keyring = "3"
+
+# --- HTTP + SSE streaming to api.anthropic.com ------------------------------
+# Requests are made from Rust (not the webview) so the key never crosses the
+# IPC boundary and we sidestep the browser CORS story entirely. The "stream"
+# feature gives us Response::bytes_stream() / chunk() for consuming SSE
+# incrementally instead of buffering the whole response.
+reqwest = { version = "0.12", features = ["json", "stream"] }
+
+# --- async runtime -----------------------------------------------------------
+# Tauri v2's command system is async-first; reqwest's streaming APIs and our
+# event-emitting bridge both need a runtime. "full" keeps this scaffold
+# simple (macros, rt-multi-thread, io-util, etc.) — trim to just the
+# features actually used once this is wired for real.
+tokio = { version = "1", features = ["full"] }
+
+# --- (de)serialization -------------------------------------------------------
+# serde_json::Value is what we accept as the request body for
+# `anthropic_request` so the TS side can pass the exact Anthropic Messages
+# API JSON shape through untouched; serde/derive is used for small command
+# result structs (e.g. Option<String> wrappers aren't even needed, but future
+# commands will want #[derive(Serialize, Deserialize)]).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+# Recognized by the Tauri CLI in dev; keeps `cargo tauri dev` fast by
+# disabling the custom protocol used for production asset serving.
+custom-protocol = ["tauri/custom-protocol"]

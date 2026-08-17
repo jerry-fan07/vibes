@@ -1,0 +1,501 @@
+/* BOARD (claim x-ray) + the sentence inspector.
+   A beautifully typeset document, not a dashboard: hairlines, warm paper,
+   mono only where the machine is speaking. Claim status is *never* carried by
+   colour alone — every colour is paired with its word. */
+
+/* ------------------------------------------------------------------ board */
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+  align-items: start;
+  width: 100%;
+  padding: 6px 0 72px;
+}
+
+.board-note {
+  grid-column: 1 / -1;
+  margin: 0 0 2px;
+  color: var(--ink-faint);
+}
+
+.board-col {
+  min-width: 0;
+}
+
+.board-col-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 2px solid var(--hairline);
+  padding-top: 9px;
+  margin-bottom: 14px;
+}
+
+.board-col-head--documented {
+  border-top-color: var(--claim-documented);
+}
+.board-col-head--inferred {
+  border-top-color: var(--claim-inferred);
+}
+.board-col-head--speculative {
+  border-top-color: var(--claim-speculative);
+}
+.board-col-head--unresolved {
+  border-top-color: var(--claim-unresolved);
+}
+
+.board-col-title {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.board-col-head--documented .board-col-title {
+  color: var(--claim-documented);
+}
+.board-col-head--inferred .board-col-title {
+  color: var(--claim-inferred);
+}
+.board-col-head--unresolved .board-col-title {
+  color: var(--claim-unresolved);
+}
+
+.board-col-count {
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.board-col-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.board-empty {
+  margin: 2px 0 0;
+  color: var(--ink-faint);
+}
+
+.board-sub {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding-top: 6px;
+}
+
+.board-sub-title {
+  margin: 8px 0 -4px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--claim-speculative);
+  border-top: 1px dotted var(--claim-speculative);
+  padding-top: 9px;
+}
+
+/* ------------------------------------------------------------- claim card */
+
+@keyframes board-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.claim-card,
+.unresolved-card {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: var(--ground-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 15px 16px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  /* `backwards` (not `forwards`) so the finished animation stops overriding
+     the .is-dimmed opacity below. */
+  animation: board-card-in 200ms ease-out backwards;
+  transition:
+    opacity 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.claim-card:hover,
+.unresolved-card:hover {
+  border-color: rgba(33, 30, 25, 0.24);
+}
+
+.claim-card.is-selected {
+  border-color: rgba(33, 30, 25, 0.32);
+  box-shadow:
+    0 0 0 1px rgba(33, 30, 25, 0.32),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.claim-card.is-dimmed {
+  opacity: 0.3;
+}
+
+.claim-card-text {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.claim-card-meta {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.claim-card--documented .claim-card-meta {
+  color: var(--claim-documented);
+}
+.claim-card--inferred .claim-card-meta {
+  color: var(--claim-inferred);
+}
+.claim-card--speculative .claim-card-meta {
+  color: var(--claim-speculative);
+}
+
+.claim-card-basis {
+  font-family: var(--font-serif);
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.claim-card-chips,
+.insp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 1px 0 0;
+}
+
+.claim-chip {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  color: var(--ink-faint);
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  padding: 2px 8px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claim-card-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--claim-inferred);
+  border-top: 1px dashed var(--claim-inferred);
+  padding-top: 7px;
+  width: 100%;
+}
+
+/* -------------------------------------------------------- unresolved card */
+
+.unresolved-card-q {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+.unresolved-card-why {
+  font-family: var(--font-serif);
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.unresolved-card-ask {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: var(--claim-unresolved);
+  transition: transform 180ms ease;
+}
+
+.unresolved-card:hover .unresolved-card-ask {
+  transform: translateX(3px);
+}
+
+/* -------------------------------------------------------------- inspector */
+
+@keyframes inspector-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+.inspector {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: 360px;
+  max-width: 92vw;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--ground-raised);
+  border-left: 1px solid var(--hairline);
+  animation: inspector-in 200ms ease-out;
+  outline: none;
+}
+
+.insp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.insp-head-label {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.insp-close {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  line-height: 1;
+  color: var(--ink-faint);
+  padding: 2px 4px;
+  transition: color 180ms ease;
+}
+
+.insp-close:hover {
+  color: var(--ink);
+}
+
+.insp-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 18px 44px;
+}
+
+.insp-text {
+  margin: 0 0 10px;
+  font-family: var(--font-serif);
+  font-size: 19px;
+  line-height: 1.45;
+}
+
+.insp-status {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.insp-text--documented + .insp-status {
+  color: var(--claim-documented);
+}
+.insp-text--inferred + .insp-status {
+  color: var(--claim-inferred);
+}
+.insp-text--speculative + .insp-status {
+  color: var(--claim-speculative);
+}
+
+.insp-downgrade {
+  margin: 6px 0 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--claim-inferred);
+  border-left: 1px dashed var(--claim-inferred);
+  padding-left: 9px;
+}
+
+.insp-section {
+  margin-top: 24px;
+}
+
+.insp-section-title {
+  margin: 0 0 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  border-top: 1px solid var(--hairline);
+  padding-top: 9px;
+}
+
+.insp-prose {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.insp-prose--breaks {
+  color: var(--ink);
+}
+
+.insp-empty {
+  margin: 0;
+  color: var(--ink-faint);
+}
+
+.insp-rests,
+.insp-cites {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.insp-rest-card {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  width: 100%;
+  text-align: left;
+  background: var(--ground);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  transition: border-color 180ms ease;
+}
+
+.insp-rest-card:hover {
+  border-color: rgba(33, 30, 25, 0.24);
+}
+
+.insp-rest-text {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.insp-rest-meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+}
+
+.insp-rest-card--documented .insp-rest-meta {
+  color: var(--claim-documented);
+}
+.insp-rest-card--inferred .insp-rest-meta {
+  color: var(--claim-inferred);
+}
+.insp-rest-card--speculative .insp-rest-meta {
+  color: var(--claim-speculative);
+}
+
+.insp-quote {
+  display: block;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.insp-cite-open {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  width: 100%;
+  text-align: left;
+  border-left: 1px solid var(--hairline);
+  padding: 2px 0 2px 11px;
+  transition: border-color 180ms ease;
+}
+
+.insp-cite-open:hover {
+  border-left-color: var(--claim-documented);
+}
+
+.insp-cite--web {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  border-left: 1px solid var(--hairline);
+  padding: 2px 0 2px 11px;
+}
+
+.insp-cite-link {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  text-decoration-color: var(--hairline);
+}
+
+.insp-cite-link:hover {
+  text-decoration-color: var(--claim-unresolved);
+}
+
+.insp-cite-meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  color: var(--ink-faint);
+}
+
+/* ------------------------------------------------------------ responsive */
+
+@media (max-width: 1024px) {
+  .board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .board-col--unresolved {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 768px) {
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .board-col--unresolved {
+    grid-column: auto;
+  }
+  .inspector {
+    width: 100%;
+    max-width: none;
+    inset: auto 0 0 0;
+    height: 76vh;
+    border-left: none;
+    border-top: 1px solid var(--hairline);
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+}
