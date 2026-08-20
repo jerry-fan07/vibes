@@ -96,6 +96,7 @@ export function buildClaimSet(
   blocks: AnswerBlock[],
   rawClaims: RawClaim[],
   unresolved: UnresolvedQuestion[],
+  isExplanatory?: boolean,
 ): ClaimSet {
   const anchors = anchorAll(
     answerText,
@@ -130,6 +131,7 @@ export function buildClaimSet(
       citationBacking,
       downgraded,
       effectiveStatus: downgraded ? "inferred" : w.raw.status,
+      absorbedIds: w.absorbed,
     };
   });
 
@@ -138,5 +140,6 @@ export function buildClaimSet(
     answerId,
     claims,
     unresolved,
+    isExplanatory,
   };
 }

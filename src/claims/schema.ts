@@ -1,5 +1,5 @@
 /**
- * Pass-B (annotation) contract v1 — plan.md §4.2.
+ * Pass-B (annotation) contract v2 — plan.md §4.2, plus R2's `is_explanatory`.
  *
  * Sent as `output_config.format` (strict JSON schema / constrained decoding).
  * Structured outputs reject numeric range constraints, which is one reason
@@ -75,8 +75,15 @@ export const CLAIM_SCHEMA = {
         additionalProperties: false,
       },
     },
+    // R2 (contract v2): the one-field addition §9.3 anticipated. It promotes
+    // the WALK affordance; it never gates it (docs/walkthrough-spike.md §3).
+    is_explanatory: {
+      type: "boolean",
+      description:
+        "True when this answer explains how or why something works, such that walking a reader through it step by step would help.",
+    },
   },
-  required: ["claims", "unresolved"],
+  required: ["claims", "unresolved", "is_explanatory"],
   additionalProperties: false,
 } as const;
 
@@ -92,7 +99,8 @@ Rules:
 - rests_on: the ids of other claims this claim depends on. Build a real dependency structure, not a chain of everything.
 - breaks_if: one plain line naming what would falsify the claim.
 - unresolved: questions the answer could not settle and why each matters. These are shown to the user as clickable next questions — phrase them as questions the user could ask next.
-- Cover the substantive assertions of the answer; skip pleasantries and restatements of the question.`;
+- Cover the substantive assertions of the answer; skip pleasantries and restatements of the question.
+- is_explanatory: true when the answer explains how or why something works — a mechanism, a chain of reasoning, a concept with parts — such that walking a reader through it one step at a time would genuinely help. False for lookups, lists, short factual answers, and anything that is already one idea.`;
 
 /** System prompt for pass A. Also byte-stable for caching. */
 export const ANSWER_SYSTEM = `You are a careful, plainspoken assistant inside a reading-focused interface. Answers are typeset as prose in a serif column — write flowing paragraphs, not bullet walls. When documents are attached, ground what you say in them and cite them; when you searched the web, cite the pages. Distinguish clearly between what the sources establish and what you are inferring. Keep answers focused; do not pad.`;

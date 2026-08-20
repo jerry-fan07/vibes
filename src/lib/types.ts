@@ -126,6 +126,12 @@ export interface AssistantMessage {
   claimSet?: ClaimSet;
   /** Pass-B lifecycle for the READ/BOARD toggle affordance. */
   annotation: "none" | "running" | "done" | "unavailable";
+  /** Result of the R2 explain pass, once run (§9). Persisted with the
+   * message so a reload does not lose it; check *answers* are never
+   * persisted (§9.4). */
+  walkthrough?: Walkthrough;
+  /** Explain lifecycle for the WALK affordance, mirroring `annotation`. */
+  explanation: "none" | "running" | "done" | "unavailable";
 }
 
 export type Message = UserMessage | AssistantMessage;
@@ -143,7 +149,13 @@ export interface Conversation {
 // The claim contract (v1) — plan.md §4.2
 // ---------------------------------------------------------------------------
 
-export const CONTRACT_VERSION = 1;
+/** Claim contract version. Bumped to 2 in R2: pass B now also emits the
+ * top-level `is_explanatory` flag that promotes the WALK affordance
+ * (docs/walkthrough-spike.md §3). Stored v1 rows simply lack the flag and
+ * fall back to the unpromoted affordance — there is deliberately no
+ * migration code; being able to read old rows honestly is what the version
+ * field is for (§4.5). */
+export const CONTRACT_VERSION = 2;
 
 export type ClaimStatus = "documented" | "inferred" | "speculative";
 export type ClaimConfidence = "high" | "medium" | "low";
@@ -190,13 +202,103 @@ export interface Claim extends RawClaim {
    * model's original label; use `effectiveStatus` for display. */
   downgraded: boolean;
   effectiveStatus: ClaimStatus;
+  /** Request-scoped ids of claims merged into this one by the overlap merge.
+   * Kept so an R2 `claim_refs` entry naming a merged-away claim still
+   * resolves to the claim that absorbed it, rather than dangling. */
+  absorbedIds: string[];
 }
 
 export interface ClaimSet {
-  contractVersion: typeof CONTRACT_VERSION;
+  /** Not `typeof CONTRACT_VERSION`: rows written by an earlier release are
+   * read back through this type and are a lower number. */
+  contractVersion: number;
   answerId: string;
   claims: Claim[];
   unresolved: UnresolvedQuestion[];
+  /** Pass B's judgment that this answer is worth walking through, used to
+   * promote (never to gate) the WALK affordance. Absent on v1 rows. */
+  isExplanatory?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// The explanation contract (v1) — plan.md §9.2, docs/walkthrough-spike.md §4
+// ---------------------------------------------------------------------------
+
+/** Versioned independently of the claim contract: they are two schemas
+ * through one pipeline, and they will not move in step. */
+export const EXPLAIN_CONTRACT_VERSION = 1;
+
+/** `check` is a comprehension question rather than content — the pause point
+ * that makes a walkthrough more than a slideshow (§9.2). */
+export type StepKind = "concept" | "example" | "contrast" | "check";
+
+/** Exactly what the model emits under the explain JSON schema.
+ *
+ * Strict structured output requires every property in `required` and forbids
+ * additional ones, so there is one flat step shape: non-check steps carry an
+ * empty `choices` and an ignored `answer_index`, the same discipline the
+ * claim schema already uses for `sources` / `rests_on`. */
+export interface RawStep {
+  /** Request-scoped ("s1"…), only used to resolve `builds_on`. */
+  id: string;
+  kind: StepKind;
+  /** One atomized piece, self-contained prose. NOT verbatim — see
+   * `source_span`. */
+  text: string;
+  /** Ids of steps this one builds on. Same graph shape as `rests_on` (§9.2),
+   * so one renderer serves the board and the walkthrough. */
+  builds_on: string[];
+  /** Request-scoped *claim* ids (not hashes) linking a step to the answer's
+   * claims. Resolved client-side; see docs/walkthrough-spike.md §4.1. */
+  claim_refs: string[];
+  /** Verbatim span of the source prose this step distils, so the §4.3
+   * anchoring + citation join can run over rewritten step text. Empty when
+   * the step is genuinely synthesised. */
+  source_span: string;
+  /** `check` steps only; empty otherwise. */
+  choices: string[];
+  /** `check` steps only; index into `choices`. Use `WalkStep.answerIndex`,
+   * which is validated. */
+  answer_index: number;
+}
+
+/** A step after client-side processing: graph-validated, anchored, joined
+ * against the source prose's citations, hashed for stable identity. */
+export interface WalkStep extends RawStep {
+  /** Content hash of (normalised step text + producing answer id) — the same
+   * identity scheme claims use (§4.5). */
+  hash: string;
+  /** `builds_on` filtered to ids that exist and do not close a cycle. */
+  buildsOn: string[];
+  /** Longest path from a root; drives the spine's indentation. */
+  depth: number;
+  /** `claim_refs` resolved to claim hashes on the answer's ClaimSet, with
+   * danglers dropped. The player looks these up to show evidence. */
+  claimHashes: string[];
+  /** Where `source_span` anchored in the walkthrough's prose; null on miss. */
+  anchor: ClaimAnchor | null;
+  /** Citations whose prose blocks overlap `anchor`. Added client-side. */
+  citationBacking: Citation[];
+  /** `answer_index` validated against `choices`; -1 when the step cannot be
+   * graded (not a check, or fewer than two choices) — such a step is shown
+   * as a reflection prompt the reader can only skip. */
+  answerIndex: number;
+}
+
+export interface Walkthrough {
+  contractVersion: number;
+  /** The answer this walkthrough explains. */
+  answerId: string;
+  /** The prose the steps were distilled from, and the text WALK falls back
+   * to when the structure fails: the explanation prose on the evidence path,
+   * the answer itself on the single-call path. */
+  prose: string;
+  steps: WalkStep[];
+  /** One-paragraph version, for the degradation path (§9.2). */
+  summary: string;
+  /** True when the evidence (two-pass) path ran and `prose` is new,
+   * separately cited text rather than the answer itself. */
+  fromEvidence: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -214,7 +316,7 @@ export interface Usage {
 
 export interface LedgerEntry {
   at: number;
-  kind: "answer" | "annotate" | "prewarm" | "count";
+  kind: "answer" | "annotate" | "explain" | "prewarm" | "count";
   model: string;
   usage: Usage;
   /** List-price cost in USD computed from the model's rates. */
@@ -231,6 +333,9 @@ export interface Settings {
   apiKey: string | null;
   answerModel: string; // default "claude-opus-5"
   annotateModel: string; // default "claude-opus-5" — a cost setting (§2.4)
+  /** The R2 explain pass shares pass B's profile (§7), so it shares the
+   * cost decision too. */
+  explainModel: string; // default "claude-opus-5"
   /** "on-demand": pass B fires on first BOARD toggle. "auto": a beat after
    * settle. Fixture mode forces "auto" for the demo (§4.1). */
   annotationMode: "on-demand" | "auto";
@@ -243,6 +348,7 @@ export const DEFAULT_SETTINGS: Settings = {
   apiKey: null,
   answerModel: "claude-opus-5",
   annotateModel: "claude-opus-5",
+  explainModel: "claude-opus-5",
   annotationMode: "on-demand",
   webSearchEnabled: true,
   maxSearches: 5,

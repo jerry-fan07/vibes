@@ -12,6 +12,10 @@
  *  - an AnalyserNode feeding {level, centroid} for the aura's reactive path
  *    (single level + centroid — the mock's 7-band mapping is deliberately
  *    collapsed, §6 "trim")
+ *
+ * R2 adds walkthrough figures (§6 "new notes, no new machinery") — three
+ * short note sets played through the same strike engine, designed in the
+ * phase-8 spike (docs/walkthrough-spike.md §3).
  */
 
 import type { AuraState } from "../lib/types";
@@ -26,6 +30,13 @@ export interface SoundEngine {
   /** A soft strike, called sparsely during streaming (e.g. per flushed
    * paragraph) — NOT per token. */
   strike(): void;
+  /** A walkthrough figure (R2 §9.3):
+   *   - "advance"  a two-note rising figure, root → fifth
+   *   - "resolve"  the same figure turning back down onto the tonic an octave
+   *                below, so arrival is heard as arrival
+   *   - "wrong"    a single quiet unresolved second — "not that", not a buzzer
+   * Same pentatonic engine as `strike()`; no new audio graph. */
+  figure(kind: "advance" | "resolve" | "wrong"): void;
   setMuted(muted: boolean): void;
   isMuted(): boolean;
   /** Analyser-derived signal for the aura; returns null until unlocked. */

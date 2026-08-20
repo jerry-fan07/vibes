@@ -10,7 +10,7 @@
 
 import type { FixtureScript } from "../transport/types";
 import type { Citation } from "../lib/types";
-import { ClaimsBuilder, ScriptBuilder } from "./builder";
+import { ClaimsBuilder, ScriptBuilder, WalkBuilder } from "./builder";
 
 // ---------------------------------------------------------------------------
 // Prose — sentences are named so claim spans can be sliced out of the exact
@@ -271,6 +271,7 @@ const annotation = new ClaimsBuilder(answerText)
     },
     500,
   )
+  .explanatory(true)
   .usage(
     {
       inputTokens: 900,
@@ -283,6 +284,207 @@ const annotation = new ClaimsBuilder(answerText)
   )
   .done("ok");
 
+
+// ---------------------------------------------------------------------------
+// Walkthrough (R2, §9.2) — the EVIDENCE path.
+//
+// Two documents are attached, so the live transport would run two passes: an
+// ordinary answer-shaped call producing fresh, cited explanatory prose, then
+// the schema call that structures it. The fixture replays both, which is why
+// the steps below anchor into W1-W7 rather than into the answer.
+// ---------------------------------------------------------------------------
+
+const W1 =
+  "Start with what kind of document you are holding. A lease is a contract, but the two questions you asked are governed by two different clauses inside it, which is why they come apart in the answer.";
+
+const W2 =
+  "The rent question turns on a single sentence on page four: Rent may be adjusted no more than once per twelve-month period, upon sixty (60) days' written notice. Two conditions, joined — a frequency limit and a notice period — and the landlord has to clear both, not either.";
+
+const W3 =
+  "The frequency limit is not in play here. The notice period is. Your landlord's email of January 15th says rent goes to $2,150 starting March 1st, and it says the email itself is the notice.";
+
+const W4 =
+  "So the arithmetic is the argument. January 15th to March 1st is forty-five days. The clause asks for sixty. But notice what that does and does not establish: a clause about when rent may rise is not a clause about whether it may, and reading it as the second is the most common way a tenant overplays a good hand.";
+
+const W5 =
+  "The deposit question runs on different machinery — not a deadline but a standard. Page seven says the landlord may deduct only for damage beyond normal wear and tear, and adds that routine repainting between tenancies is not chargeable to the tenant.";
+
+const W6 =
+  "That clause does not stand alone. Page eight requires a move-out condition report completed jointly, itemizing damage beyond normal wear and tear. Read together, the two put the burden on the landlord to point at something specific rather than at the general fact that a wall could use a fresh coat.";
+
+const W7 =
+  "Which is why your two objections have different shapes. On rent you have an arithmetic objection, and arithmetic is checkable. On the deposit you have an evidentiary objection, and evidence is something one of you has and the other does not. What is missing from your file is the same thing in both cases: a dated record.";
+
+const walkthrough = new WalkBuilder(answerText)
+  .pause(400)
+  .prose(W1 + "\n\n")
+  .proseBlock([])
+  .prose(W2 + "\n\n")
+  .proseBlock([CITE_RENT_CLAUSE])
+  .prose(W3 + "\n\n")
+  .proseBlock([CITE_NOTICE_EMAIL])
+  .prose(W4 + "\n\n")
+  .proseBlock([])
+  .prose(W5 + "\n\n")
+  .proseBlock([CITE_DEPOSIT_CLAUSE])
+  .prose(W6 + "\n\n")
+  .proseBlock([CITE_MOVEOUT_REPORT])
+  .prose(W7)
+  .proseBlock([])
+  .pause(200)
+  .structuring()
+  .step({
+    id: "s1",
+    kind: "concept",
+    text: "Your lease answers your two questions with two different clauses, and the two behave differently. Keeping them apart is most of the work.",
+    builds_on: [],
+    claim_refs: [],
+    source_span:
+      "the two questions you asked are governed by two different clauses inside it, which is why they come apart in the answer",
+    choices: [],
+    answer_index: 0,
+  })
+  .step({
+    id: "s2",
+    kind: "concept",
+    text: "The rent clause sets two conditions at once: how often rent may move, and how much warning you get before it does. The landlord has to satisfy both of them, not whichever is easier.",
+    builds_on: ["s1"],
+    claim_refs: ["c1"],
+    source_span:
+      "Two conditions, joined — a frequency limit and a notice period — and the landlord has to clear both, not either.",
+    choices: [],
+    answer_index: 0,
+  })
+  .step({
+    id: "s3",
+    kind: "example",
+    text: "Only one of the two is live in your case. Rent has not moved twice inside a year, so the whole question is the sixty days of written notice.",
+    builds_on: ["s2"],
+    claim_refs: [],
+    source_span: "The frequency limit is not in play here. The notice period is.",
+    choices: [],
+    answer_index: 0,
+  })
+  .step({
+    id: "s4",
+    kind: "example",
+    text: "Your landlord's own email fixes both ends of the calculation for you: sent January 15th, effective March 1st, and declaring itself to be the notice.",
+    builds_on: ["s3"],
+    claim_refs: ["c2"],
+    source_span:
+      "Your landlord's email of January 15th says rent goes to $2,150 starting March 1st, and it says the email itself is the notice.",
+    choices: [],
+    answer_index: 0,
+  })
+  .step({
+    id: "s5",
+    kind: "concept",
+    text: "Forty-five days against a sixty-day requirement. That is the entire rent argument — arithmetic, not interpretation, which is what makes it strong.",
+    builds_on: ["s4"],
+    claim_refs: ["c3"],
+    source_span:
+      "January 15th to March 1st is forty-five days. The clause asks for sixty.",
+    choices: [],
+    answer_index: 0,
+  })
+  .step({
+    id: "s6",
+    kind: "contrast",
+    text: "But be careful what it establishes. A clause about when rent may rise is not a clause about whether it may. This notice fails; the landlord's right to raise the rent on a properly noticed date survives untouched.",
+    builds_on: ["s5"],
+    claim_refs: ["c4"],
+    source_span:
+      "a clause about when rent may rise is not a clause about whether it may, and reading it as the second is the most common way a tenant overplays a good hand",
+    choices: [],
+    answer_index: 0,
+  })
+  .step({
+    id: "s7",
+    kind: "check",
+    text: "Your landlord withdraws the January email and sends an identical notice on March 1st, effective June 1st. Does your objection still apply?",
+    builds_on: ["s6"],
+    claim_refs: [],
+    source_span: "",
+    choices: [
+      "No — ninety days clears the sixty-day requirement",
+      "Yes — the first notice was defective, so no increase is possible this year",
+      "Only if you never replied to the first email",
+    ],
+    answer_index: 0,
+  })
+  .step({
+    id: "s8",
+    kind: "concept",
+    text: "The deposit question runs on different machinery. Not a deadline but a standard: damage beyond normal wear and tear — with repainting named outright as something that does not meet it.",
+    builds_on: ["s1"],
+    claim_refs: ["c5"],
+    source_span:
+      "the landlord may deduct only for damage beyond normal wear and tear, and adds that routine repainting between tenancies is not chargeable to the tenant",
+    choices: [],
+    answer_index: 0,
+  })
+  .step({
+    id: "s9",
+    kind: "concept",
+    text: "A second clause turns that standard into a procedure. A joint move-out report has to itemize the damage, which means the landlord has to point at something specific rather than assert a general need.",
+    builds_on: ["s8"],
+    claim_refs: ["c6"],
+    source_span:
+      "requires a move-out condition report completed jointly, itemizing damage beyond normal wear and tear",
+    choices: [],
+    answer_index: 0,
+  })
+  .step({
+    id: "s10",
+    kind: "contrast",
+    text: "So your two objections are not the same species. One you can settle with a calendar. The other depends on a document you may never have been shown.",
+    builds_on: ["s6", "s9"],
+    claim_refs: ["c7"],
+    source_span:
+      "On rent you have an arithmetic objection, and arithmetic is checkable. On the deposit you have an evidentiary objection, and evidence is something one of you has and the other does not.",
+    choices: [],
+    answer_index: 0,
+  })
+  .step({
+    id: "s11",
+    kind: "check",
+    text: "Which of these would most weaken the rent half of your position?",
+    builds_on: ["s5"],
+    claim_refs: [],
+    source_span: "",
+    choices: [
+      "An earlier notice, in writing, sent before January 15th",
+      "A larger increase than $2,150",
+      "The landlord having already repainted the unit",
+    ],
+    answer_index: 0,
+  })
+  .step({
+    id: "s12",
+    kind: "concept",
+    text: "Both halves come down to the same missing item, which is why one email can serve both: a dated record. What was sent before January 15th, and what the move-out report actually says.",
+    builds_on: ["s10", "s7", "s11"],
+    claim_refs: ["c8"],
+    source_span:
+      "What is missing from your file is the same thing in both cases: a dated record.",
+    choices: [],
+    answer_index: 0,
+  })
+  .summary(
+    "Your lease governs the two questions through two different clauses. The rent clause requires sixty days' written notice; the landlord's January 15th email gives forty-five, so that notice does not carry the increase — though it leaves the landlord free to notice a later date properly. The deposit clause allows deductions only for damage beyond normal wear and tear, names repainting as non-chargeable, and is paired with a joint move-out report requirement that puts the burden on the landlord to itemize actual damage. The rent objection is arithmetic and you can check it yourself; the deposit objection is evidentiary and turns on a document you may not have seen. Both hinge on the same missing thing: a dated record.",
+  )
+  .usage(
+    {
+      inputTokens: 35200,
+      outputTokens: 1450,
+      cacheReadInputTokens: 31000,
+      cacheCreationInputTokens: 0,
+      webSearchRequests: 0,
+    },
+    180,
+  )
+  .done("ok");
+
 export const leaseFixture: FixtureScript = {
   id: "lease",
   match: ["rent", "lease", "landlord", "deposit", "repaint"],
@@ -292,4 +494,5 @@ export const leaseFixture: FixtureScript = {
   ],
   answer: script.build(),
   annotation: annotation.build(),
+  walkthrough: walkthrough.build(),
 };

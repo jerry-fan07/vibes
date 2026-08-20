@@ -31,6 +31,8 @@ import type {
   AnnotateRequest,
   AnswerRequest,
   ClaimEvent,
+  ExplainEvent,
+  ExplainRequest,
   ModelTransport,
   StreamEvent,
 } from "./types";
@@ -153,6 +155,30 @@ export function createTauriTransport(): ModelTransport {
      */
     annotate(_req: AnnotateRequest): AsyncIterable<ClaimEvent> {
       return notWired("annotate");
+    },
+
+    /**
+     * The R2 explain pass (plan.md §9.2).
+     *
+     * TODO: this one is *not* a third copy of the same dance — it is two
+     * calls, and which two depends on `req.documents`:
+     *   - documents empty → exactly the `annotate()` shape above, with
+     *     EXPLAIN_SCHEMA / EXPLAIN_SYSTEM and the answer as source text.
+     *   - documents present → first an ordinary answer-shaped streaming call
+     *     (the same one `stream()` makes: same system prompt, same document
+     *     prefix, same history, plus the byte-stable
+     *     EXPLAIN_PROSE_INSTRUCTION turn and no web-search tool), relaying
+     *     its text/citation deltas out as `prose` / `prose_block` events;
+     *     then the schema call over the prose it produced.
+     * `browserByok.explain()` is the reference implementation, and the
+     * reason its evidence path calls its own `stream()` rather than
+     * building a bespoke request applies here identically — a different
+     * message shape misses the 1h document cache breakpoint
+     * (docs/walkthrough-spike.md §4.3). Whatever this file ends up using to
+     * issue an answer-shaped call, `explain()` must reuse it verbatim.
+     */
+    explain(_req: ExplainRequest): AsyncIterable<ExplainEvent> {
+      return notWired("explain");
     },
 
     /**

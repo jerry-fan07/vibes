@@ -16,6 +16,7 @@ import type {
   FileRef,
   Message,
   RawClaim,
+  RawStep,
   StopInfo,
   UnresolvedQuestion,
   Usage,
@@ -43,6 +44,37 @@ export interface AnnotateRequest {
   /** Pass A's citations — the annotator classifies against these, it never
    * re-reads the documents (§3.3). */
   citations: Citation[];
+  model: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * The R2 explain pass (§9.2). One request covers both paths, because which
+ * path applies is a property of the evidence, not of the caller:
+ *
+ *   - **no documents** → a single structured call. Nothing needs citing that
+ *     the answer has not already cited, so the steps stream directly and the
+ *     prose pass is skipped.
+ *   - **documents attached** → two passes, for the §3.3 reason. Pass A is an
+ *     ordinary `stream()` over the same history and the same cached document
+ *     prefix, with one appended instruction turn, producing fresh cited
+ *     explanatory prose; pass B structures that prose under the schema.
+ */
+export interface ExplainRequest {
+  /** Full conversation through the answer being explained. Pass A of the
+   * evidence path replays it so the cached prefix still hits. */
+  messages: Message[];
+  documents: AttachedDocument[];
+  /** The answer being explained. */
+  answerId: string;
+  question: string;
+  answerText: string;
+  /** The answer's pass-A citations, listed for the structuring pass exactly
+   * as annotate() lists them. */
+  citations: Citation[];
+  /** `[id] text` material for `claim_refs`. Request-scoped ids, not hashes
+   * (docs/walkthrough-spike.md §4.1). */
+  claims: { id: string; text: string }[];
   model: string;
   signal?: AbortSignal;
 }
@@ -79,8 +111,43 @@ export type StreamEvent =
 /** Pass-B stream events — the board paints in as the JSON arrives (§2.3). */
 export type ClaimEvent =
   | { type: "start" }
+  /** A truncation retry has begun: discard everything emitted so far. The
+   * retry re-generates the whole document from scratch, so without this the
+   * consumer would hold the truncated attempt's items *plus* the retry's. */
+  | { type: "restart" }
   | { type: "claim"; claim: RawClaim }
   | { type: "unresolved"; item: UnresolvedQuestion }
+  /** Contract v2: pass B's judgment that this answer is worth walking
+   * through. Promotes the WALK affordance; never gates it. */
+  | { type: "explanatory"; value: boolean }
+  | { type: "usage"; usage: Usage }
+  | {
+      type: "done";
+      outcome: "ok" | "truncated" | "refused" | "error";
+      message?: string;
+    };
+
+/**
+ * Explain-pass stream events — the spine fills in as steps arrive.
+ *
+ * `prose` / `prose_block` only appear on the evidence path, and carry the
+ * same shape as the pass-A `text` / `block` pair so the citation join can run
+ * over them unchanged. When no `prose` arrives, the caller anchors steps
+ * against the answer itself.
+ */
+export type ExplainEvent =
+  | { type: "start" }
+  /** A truncation retry has begun: discard every step emitted so far. */
+  | { type: "restart" }
+  /** Evidence path only: a delta of the freshly generated explanation. */
+  | { type: "prose"; text: string }
+  /** Evidence path only: a finished prose block and its citations, in
+   * explanation coordinates. */
+  | { type: "prose_block"; start: number; end: number; citations: Citation[] }
+  /** Evidence path only: the prose is complete; the structuring pass begins. */
+  | { type: "structuring" }
+  | { type: "step"; step: RawStep }
+  | { type: "summary"; text: string }
   | { type: "usage"; usage: Usage }
   | {
       type: "done";
@@ -102,6 +169,10 @@ export interface ModelTransport {
   /** Pass B: schema, no documents, no citations-as-blocks. Streams so the
    * board can paint in as claims arrive. */
   annotate(req: AnnotateRequest): AsyncIterable<ClaimEvent>;
+
+  /** R2 (§9.2): turn a finished answer into a walkthrough. Single structured
+   * call when nothing is attached; two passes when it is. Streams. */
+  explain(req: ExplainRequest): AsyncIterable<ExplainEvent>;
 
   upload(file: File): Promise<FileRef>;
 
@@ -134,4 +205,7 @@ export interface FixtureScript {
   documents: { title: string; filename: string; mimeType: string }[];
   answer: { delayMs: number; event: StreamEvent }[];
   annotation: { delayMs: number; event: ClaimEvent }[];
+  /** R2: the walkthrough for this answer. Optional so a recorded script that
+   * predates the explain pass still loads. */
+  walkthrough?: { delayMs: number; event: ExplainEvent }[];
 }

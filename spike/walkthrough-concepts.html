@@ -1,0 +1,929 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vibes R2 spike — three walkthrough directions</title>
+    <style>
+      /* Tokens lifted verbatim from src/styles/tokens.css so the mocks are at
+         the same fidelity as the shipped surface. Fonts fall back to the same
+         chain the app uses; @fontsource isn't available to a static file. */
+      :root {
+        --ground: #f3f1ec;
+        --ground-raised: #faf9f6;
+        --ink: #211e19;
+        --ink-soft: #5f5a4e;
+        --ink-faint: #8d8779;
+        --hairline: rgba(33, 30, 25, 0.12);
+        --font-serif: "Newsreader", "Iowan Old Style", Georgia, serif;
+        --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+        --size-answer: 30px;
+        --size-body: 17px;
+        --size-status: 12.5px;
+        --leading-answer: 1.42;
+        --claim-documented: #3e6b52;
+        --claim-inferred: #8a6d3b;
+        --claim-speculative: #96524a;
+        --claim-unresolved: #5b7285;
+        --status-thinking: #71618c;
+        --radius: 10px;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 0 0 96px;
+        background: var(--ground);
+        color: var(--ink);
+        font-family: var(--font-serif);
+        font-size: var(--size-body);
+        -webkit-font-smoothing: antialiased;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: none;
+        padding: 0;
+        cursor: pointer;
+      }
+      .mono {
+        font-family: var(--font-mono);
+        font-size: var(--size-status);
+        letter-spacing: 0.02em;
+      }
+      .wrap {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 0 28px;
+      }
+
+      /* ------------------------------------------------------------ intro */
+      header.page {
+        padding: 56px 0 20px;
+      }
+      header.page h1 {
+        font-size: 34px;
+        font-weight: 400;
+        margin: 0 0 6px;
+        letter-spacing: -0.01em;
+      }
+      header.page .sub {
+        color: var(--ink-soft);
+        max-width: 62ch;
+        margin: 0 0 26px;
+      }
+      .criteria {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 18px;
+        border-top: 1px solid var(--hairline);
+        border-bottom: 1px solid var(--hairline);
+        padding: 18px 0 20px;
+        margin-bottom: 8px;
+      }
+      .criteria h3 {
+        margin: 0 0 5px;
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--ink-faint);
+        font-weight: 500;
+      }
+      .criteria p {
+        margin: 0;
+        color: var(--ink-soft);
+        font-size: 15.5px;
+      }
+
+      .globalbar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        flex-wrap: wrap;
+        padding: 12px 28px;
+        background: rgba(243, 241, 236, 0.94);
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--hairline);
+        margin-bottom: 34px;
+      }
+      .globalbar .grow {
+        flex: 1;
+      }
+      .toggle {
+        border: 1px solid var(--hairline);
+        border-radius: 999px;
+        padding: 5px 13px;
+        color: var(--ink-soft);
+        background: var(--ground-raised);
+      }
+      .toggle[aria-pressed="true"] {
+        border-color: var(--ink);
+        color: var(--ink);
+      }
+
+      /* ----------------------------------------------------------- frames */
+      section.direction {
+        margin: 0 0 62px;
+      }
+      .dir-head {
+        display: flex;
+        align-items: baseline;
+        gap: 14px;
+        margin-bottom: 4px;
+      }
+      .dir-head h2 {
+        font-size: 25px;
+        font-weight: 400;
+        margin: 0;
+      }
+      .dir-head .letter {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        letter-spacing: 0.16em;
+        color: var(--ink-faint);
+      }
+      .dir-note {
+        color: var(--ink-soft);
+        max-width: 68ch;
+        margin: 0 0 16px;
+        font-size: 15.5px;
+      }
+      .frame {
+        position: relative;
+        background: var(--ground-raised);
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius);
+        height: 560px;
+        overflow: hidden;
+        display: flex;
+      }
+      .frame::after {
+        /* the honest bit: a fixed viewport, so "scrolling hell" is visible */
+        content: "560px viewport";
+        position: absolute;
+        right: 10px;
+        bottom: 8px;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        letter-spacing: 0.08em;
+        color: var(--ink-faint);
+        pointer-events: none;
+      }
+      .verdict {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        margin-top: 12px;
+        font-size: 15px;
+        color: var(--ink-soft);
+      }
+      .verdict .mark {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        letter-spacing: 0.08em;
+        padding: 2px 8px;
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+      .verdict .mark.pass {
+        color: var(--claim-documented);
+        border: 1px solid var(--claim-documented);
+      }
+      .verdict .mark.fail {
+        color: var(--claim-speculative);
+        border: 1px solid var(--claim-speculative);
+      }
+
+      /* ------------------------------------------------- A · stepper+spine */
+      .spine {
+        width: 244px;
+        flex: none;
+        border-right: 1px solid var(--hairline);
+        padding: 16px 0 16px 14px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+      .spine-title {
+        color: var(--ink-faint);
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        margin: 0 0 10px;
+      }
+      .spine-row {
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+        width: 100%;
+        text-align: left;
+        padding: 3px 10px 3px 0;
+        color: var(--ink-faint);
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        line-height: 1.45;
+        border-left: 2px solid transparent;
+      }
+      .spine-row .glyph {
+        flex: none;
+        width: 1.1em;
+        opacity: 0.75;
+      }
+      .spine-row .stub {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .spine-row.done {
+        color: var(--ink-soft);
+      }
+      .spine-row.current {
+        color: var(--ink);
+        border-left-color: var(--status-thinking);
+        background: rgba(113, 97, 140, 0.07);
+      }
+      .spine-row.ancestor {
+        color: var(--claim-documented);
+      }
+      .spine-row.check .glyph {
+        color: var(--claim-unresolved);
+      }
+
+      .stage {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        padding: 26px 30px 16px;
+      }
+      .stage-kind {
+        color: var(--ink-faint);
+        text-transform: uppercase;
+        letter-spacing: 0.11em;
+        margin-bottom: 14px;
+      }
+      .stage-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        font-size: var(--size-answer);
+        line-height: var(--leading-answer);
+        letter-spacing: -0.004em;
+      }
+      .stage-body p {
+        margin: 0 0 0.6em;
+      }
+      .stage-builds {
+        margin-top: 14px;
+        color: var(--ink-soft);
+        border-top: 1px solid var(--hairline);
+        padding-top: 10px;
+      }
+      .stage-builds b {
+        font-weight: 400;
+        color: var(--ink-faint);
+      }
+      .stage-foot {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        margin-top: 10px;
+        color: var(--ink-faint);
+      }
+      .stage-foot .grow {
+        flex: 1;
+      }
+      .choices {
+        margin-top: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        font-size: var(--size-body);
+      }
+      .choice {
+        text-align: left;
+        border: 1px solid var(--hairline);
+        border-radius: 8px;
+        padding: 10px 13px;
+        background: var(--ground);
+        display: flex;
+        gap: 10px;
+      }
+      .choice .num {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        color: var(--ink-faint);
+        padding-top: 3px;
+      }
+      .choice.right {
+        border-color: var(--claim-documented);
+        color: var(--claim-documented);
+      }
+      .choice.wrong {
+        border-color: var(--claim-speculative);
+        color: var(--claim-speculative);
+      }
+      .aftercheck {
+        margin-top: 12px;
+        font-size: 15px;
+        color: var(--ink-soft);
+      }
+      .aftercheck button {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
+      /* ------------------------------------------------------ B · build-up */
+      .canvas {
+        flex: 1;
+        overflow: auto;
+        padding: 22px;
+        position: relative;
+      }
+      .canvas-inner {
+        position: relative;
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 210px;
+        gap: 16px;
+        align-items: start;
+      }
+      .depth-col {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .atom {
+        border: 1px solid var(--hairline);
+        border-left: 3px solid var(--claim-inferred);
+        border-radius: 7px;
+        background: var(--ground);
+        padding: 9px 11px;
+        font-size: 12.5px;
+        line-height: 1.42;
+      }
+      .atom.concept {
+        border-left-color: var(--claim-inferred);
+      }
+      .atom.example {
+        border-left-color: var(--claim-documented);
+      }
+      .atom.contrast {
+        border-left-color: var(--claim-speculative);
+      }
+      .atom.check {
+        border-left-color: var(--claim-unresolved);
+      }
+      .atom .id {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--ink-faint);
+        letter-spacing: 0.06em;
+      }
+      .canvas svg.edges {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        overflow: visible;
+      }
+      .canvas svg.edges path {
+        fill: none;
+        stroke: rgba(33, 30, 25, 0.22);
+        stroke-width: 1;
+      }
+
+      /* -------------------------------------------------- C · progressive */
+      .prose {
+        flex: 1;
+        overflow-y: auto;
+        padding: 30px 34px;
+        font-size: 22px;
+        line-height: 1.5;
+      }
+      .prose p {
+        margin: 0 0 0.72em;
+        transition: opacity 240ms ease, color 240ms ease;
+      }
+      .prose p.future {
+        opacity: 0.22;
+      }
+      .prose p.current {
+        color: var(--ink);
+      }
+      .prose p.past {
+        color: var(--ink-soft);
+      }
+      .prose p.check-para {
+        font-family: var(--font-mono);
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--claim-unresolved);
+        border-left: 2px solid var(--claim-unresolved);
+        padding-left: 12px;
+      }
+
+      /* ------------------------------------------------------ degradation */
+      .degraded {
+        flex: 1;
+        overflow-y: auto;
+        padding: 30px 34px;
+      }
+      .degraded .banner {
+        color: var(--ink-faint);
+        border-bottom: 1px solid var(--hairline);
+        padding-bottom: 9px;
+        margin-bottom: 18px;
+      }
+      .degraded .summary {
+        font-size: 21px;
+        line-height: 1.5;
+        max-width: 62ch;
+      }
+
+      footer.page {
+        border-top: 1px solid var(--hairline);
+        padding-top: 22px;
+        color: var(--ink-soft);
+        max-width: 74ch;
+      }
+      footer.page h2 {
+        font-size: 21px;
+        font-weight: 400;
+        margin: 0 0 8px;
+        color: var(--ink);
+      }
+      code {
+        font-family: var(--font-mono);
+        font-size: 0.86em;
+        background: rgba(33, 30, 25, 0.05);
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="page">
+        <h1>Three walkthrough directions</h1>
+        <p class="sub">
+          Vibes R2, phase 8 spike (plan.md §9.1). The same twenty-atom
+          explanation, rendered three ways, inside a fixed 560px viewport so
+          the scaling question is answered by looking rather than by arguing.
+          Decision memo: <code>docs/walkthrough-spike.md</code>.
+        </p>
+        <div class="criteria">
+          <div>
+            <h3>criterion a</h3>
+            <p>Survives a 20-atom explanation without scrolling hell.</p>
+          </div>
+          <div>
+            <h3>criterion b</h3>
+            <p>Degrades to readable prose when the schema fails.</p>
+          </div>
+          <div>
+            <h3>criterion c</h3>
+            <p>Needs no new Aura machinery.</p>
+          </div>
+        </div>
+      </header>
+    </div>
+
+    <div class="globalbar">
+      <button class="toggle mono" id="t-count" aria-pressed="true">
+        20 atoms
+      </button>
+      <button class="toggle mono" id="t-degrade" aria-pressed="false">
+        schema failed
+      </button>
+      <span class="grow"></span>
+      <span class="mono" id="hint" style="color: var(--ink-faint)"
+        >click a frame, then ← → to step · 1–3 answers a check</span
+      >
+    </div>
+
+    <div class="wrap">
+      <!-- ================================================== A · stepper -->
+      <section class="direction">
+        <div class="dir-head">
+          <span class="letter">A</span>
+          <h2>The stepper</h2>
+        </div>
+        <p class="dir-note">
+          One atom on screen, advanced by keypress; prior atoms compress into a
+          breadcrumb spine indented by dependency depth. The spine is the claim
+          spine's sibling — same graph, read vertically.
+        </p>
+        <div class="frame" id="f-stepper" tabindex="0"></div>
+        <div class="verdict" id="v-stepper"></div>
+      </section>
+
+      <!-- ================================================== B · build-up -->
+      <section class="direction">
+        <div class="dir-head">
+          <span class="letter">B</span>
+          <h2>The build-up</h2>
+        </div>
+        <p class="dir-note">
+          Atoms accumulate on one canvas, each attaching to what it
+          <code>builds_on</code>, so the finished explanation is its own
+          dependency diagram. Columns are graph depth; edges are drawn.
+        </p>
+        <div class="frame" id="f-buildup" tabindex="0"></div>
+        <div class="verdict" id="v-buildup"></div>
+      </section>
+
+      <!-- ============================================ C · progressive prose -->
+      <section class="direction">
+        <div class="dir-head">
+          <span class="letter">C</span>
+          <h2>Progressive prose</h2>
+        </div>
+        <p class="dir-note">
+          Ordinary Newsreader prose; sentences arrive in dependency order with
+          the remainder greyed back. Closer to READ view than to slides.
+        </p>
+        <div class="frame" id="f-prose" tabindex="0"></div>
+        <div class="verdict" id="v-prose"></div>
+      </section>
+
+      <footer class="page">
+        <h2>What this page is for</h2>
+        <p>
+          Exit criteria are applied in the memo, not here. This page exists so
+          they are applied to something real: flip <code>20 atoms</code> off to
+          see each direction at the five-atom scale where all three look fine,
+          then on again to see which ones stop working. Flip
+          <code>schema failed</code> to see criterion (b) — the state every
+          direction lands in when <code>output_config.format</code> truncates
+          or the model refuses.
+        </p>
+      </footer>
+    </div>
+
+    <script src="./atoms.js"></script>
+    <script>
+      // ---------------------------------------------------------------- data
+      const state = { count: 20, degraded: false };
+      const atoms = () => ATOMS.slice(0, state.count);
+
+      /** Longest-path depth from a root — the spine's indentation and the
+       *  build-up's column index. */
+      function depths(list) {
+        const byId = new Map(list.map((a) => [a.id, a]));
+        const memo = new Map();
+        const walk = (id, seen) => {
+          if (memo.has(id)) return memo.get(id);
+          if (seen.has(id)) return 0; // cycle guard
+          seen.add(id);
+          const a = byId.get(id);
+          const parents = (a?.builds_on ?? []).filter((p) => byId.has(p));
+          const d = parents.length
+            ? 1 + Math.max(...parents.map((p) => walk(p, seen)))
+            : 0;
+          seen.delete(id);
+          memo.set(id, d);
+          return d;
+        };
+        const out = new Map();
+        for (const a of list) out.set(a.id, walk(a.id, new Set()));
+        return out;
+      }
+
+      /** Scroll `box` so `el` is visible inside it — without touching the
+       *  page scroll, which `Element.scrollIntoView()` always does. */
+      function scrollWithin(box, el, mode) {
+        if (!box || !el) return;
+        const top = el.offsetTop - box.offsetTop;
+        const bottom = top + el.offsetHeight;
+        if (mode === "center") {
+          box.scrollTop = top - box.clientHeight / 2 + el.offsetHeight / 2;
+        } else if (top < box.scrollTop) {
+          box.scrollTop = top - 8;
+        } else if (bottom > box.scrollTop + box.clientHeight) {
+          box.scrollTop = bottom - box.clientHeight + 8;
+        }
+      }
+
+      const GLYPH = {
+        concept: "◆",
+        example: "▸",
+        contrast: "⁄",
+        check: "?",
+      };
+
+      function degradedPane(note) {
+        return `<div class="degraded">
+            <p class="banner mono">${note}</p>
+            <p class="summary">${SUMMARY}</p>
+          </div>`;
+      }
+
+      // ------------------------------------------------------- A · stepper
+      const stepper = { i: 0, answered: new Map() };
+
+      function renderStepper() {
+        const el = document.getElementById("f-stepper");
+        if (state.degraded) {
+          el.innerHTML = degradedPane(
+            "walkthrough unavailable — showing the explanation as prose",
+          );
+          return;
+        }
+        const list = atoms();
+        const d = depths(list);
+        stepper.i = Math.min(stepper.i, list.length - 1);
+        const cur = list[stepper.i];
+        const ancestors = new Set();
+        (function up(id) {
+          for (const p of list.find((a) => a.id === id)?.builds_on ?? []) {
+            if (!ancestors.has(p)) {
+              ancestors.add(p);
+              up(p);
+            }
+          }
+        })(cur.id);
+
+        // Indentation is capped at 4 levels: at depth 12 the honest indent
+        // would eat the whole spine. Capping is a finding, not a cheat.
+        const indent = (id) => Math.min(d.get(id) ?? 0, 4) * 9;
+
+        const spine = list
+          .map((a, i) => {
+            const cls = [
+              "spine-row",
+              a.kind === "check" ? "check" : "",
+              i === stepper.i
+                ? "current"
+                : ancestors.has(a.id)
+                  ? "ancestor"
+                  : i < stepper.i
+                    ? "done"
+                    : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+            const stub = a.text.replace(/[“”]/g, "").slice(0, 34);
+            return `<button class="${cls}" data-goto="${i}" style="padding-left:${indent(a.id)}px">
+                <span class="glyph">${GLYPH[a.kind]}</span>
+                <span class="stub">${stub}</span>
+              </button>`;
+          })
+          .join("");
+
+        const answered = stepper.answered.get(cur.id);
+        let stageExtra = "";
+        if (cur.kind === "check") {
+          stageExtra =
+            `<div class="choices">` +
+            cur.choices
+              .map((c, i) => {
+                let cls = "choice";
+                if (answered !== undefined) {
+                  if (i === cur.answer_index) cls += " right";
+                  else if (i === answered) cls += " wrong";
+                }
+                return `<button class="${cls}" data-answer="${i}">
+                    <span class="num">${i + 1}</span><span>${c}</span>
+                  </button>`;
+              })
+              .join("") +
+            `</div>`;
+          if (answered !== undefined && answered !== cur.answer_index) {
+            const target = cur.builds_on[0];
+            const ti = list.findIndex((a) => a.id === target);
+            stageExtra += `<p class="aftercheck">Not quite — that turns on
+              <button data-goto="${ti}">the step this checks</button>.</p>`;
+          }
+        } else if (cur.builds_on.length) {
+          stageExtra = `<p class="stage-builds mono"><b>builds on</b> ${cur.builds_on
+            .map((p) => {
+              const pi = list.findIndex((a) => a.id === p);
+              const t = list[pi]?.text.replace(/[“”]/g, "").slice(0, 30) ?? p;
+              return `<button data-goto="${pi}">${t}…</button>`;
+            })
+            .join(" · ")}</p>`;
+        }
+
+        el.innerHTML = `
+          <nav class="spine"><p class="spine-title mono">spine</p>${spine}</nav>
+          <div class="stage">
+            <p class="stage-kind mono">${cur.kind} · ${stepper.i + 1} of ${list.length}</p>
+            <div class="stage-body"><p>${cur.text}</p>${stageExtra}</div>
+            <div class="stage-foot mono">
+              <button data-goto="${Math.max(stepper.i - 1, 0)}">← back</button>
+              <span class="grow"></span>
+              <button data-goto="${Math.min(stepper.i + 1, list.length - 1)}">next →</button>
+            </div>
+          </div>`;
+
+        el.querySelectorAll("[data-goto]").forEach((b) =>
+          b.addEventListener("click", () => {
+            stepper.i = Number(b.dataset.goto);
+            renderStepper();
+          }),
+        );
+        el.querySelectorAll("[data-answer]").forEach((b) =>
+          b.addEventListener("click", () => {
+            stepper.answered.set(cur.id, Number(b.dataset.answer));
+            renderStepper();
+          }),
+        );
+        // Scroll the spine, never the page: scrollIntoView() walks *every*
+        // scrollable ancestor, so on load it yanks the whole document. The
+        // real player has to do this by hand too.
+        scrollWithin(el.querySelector(".spine"), el.querySelector(".spine-row.current"));
+      }
+
+      // ------------------------------------------------------ B · build-up
+      const buildup = { i: 0 };
+
+      function renderBuildup() {
+        const el = document.getElementById("f-buildup");
+        if (state.degraded) {
+          el.innerHTML = degradedPane(
+            "diagram unavailable — showing the explanation as prose",
+          );
+          return;
+        }
+        const list = atoms();
+        const d = depths(list);
+        buildup.i = Math.min(buildup.i, list.length - 1);
+        const shown = list.slice(0, buildup.i + 1);
+        const maxDepth = Math.max(0, ...shown.map((a) => d.get(a.id)));
+        const cols = [];
+        for (let c = 0; c <= maxDepth; c++) {
+          const inCol = shown.filter((a) => d.get(a.id) === c);
+          cols.push(
+            `<div class="depth-col">` +
+              inCol
+                .map(
+                  (a) => `<div class="atom ${a.kind}" id="bu-${a.id}">
+                    <span class="id">${a.id} · ${a.kind}</span><br />${a.text}
+                  </div>`,
+                )
+                .join("") +
+              `</div>`,
+          );
+        }
+        el.innerHTML = `
+          <div class="canvas">
+            <div class="canvas-inner">${cols.join("")}<svg class="edges"></svg></div>
+          </div>`;
+
+        // draw edges after layout
+        requestAnimationFrame(() => {
+          const svg = el.querySelector("svg.edges");
+          const inner = el.querySelector(".canvas-inner");
+          if (!svg || !inner) return;
+          const base = inner.getBoundingClientRect();
+          const paths = [];
+          for (const a of shown) {
+            const to = document.getElementById(`bu-${a.id}`);
+            if (!to) continue;
+            for (const p of a.builds_on) {
+              const from = document.getElementById(`bu-${p}`);
+              if (!from) continue;
+              const f = from.getBoundingClientRect();
+              const t = to.getBoundingClientRect();
+              const x1 = f.right - base.left;
+              const y1 = f.top + f.height / 2 - base.top;
+              const x2 = t.left - base.left;
+              const y2 = t.top + t.height / 2 - base.top;
+              const mid = (x1 + x2) / 2;
+              paths.push(
+                `<path d="M${x1} ${y1} C${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}" />`,
+              );
+            }
+          }
+          svg.innerHTML = paths.join("");
+        });
+      }
+
+      // ------------------------------------------------ C · progressive prose
+      const prose = { i: 0 };
+
+      function renderProse() {
+        const el = document.getElementById("f-prose");
+        if (state.degraded) {
+          el.innerHTML = degradedPane(
+            "step order unavailable — showing the explanation as prose",
+          );
+          return;
+        }
+        const list = atoms();
+        prose.i = Math.min(prose.i, list.length - 1);
+        el.innerHTML =
+          `<div class="prose">` +
+          list
+            .map((a, i) => {
+              const cls =
+                i < prose.i ? "past" : i === prose.i ? "current" : "future";
+              const kind = a.kind === "check" ? " check-para" : "";
+              const body =
+                a.kind === "check"
+                  ? `${a.text}<br />${a.choices.map((c, n) => `${n + 1}. ${c}`).join("<br />")}`
+                  : a.text;
+              return `<p class="${cls}${kind}" id="pr-${a.id}">${body}</p>`;
+            })
+            .join("") +
+          `</div>`;
+        requestAnimationFrame(() =>
+          scrollWithin(
+            el.querySelector(".prose"),
+            el.querySelector(".prose p.current"),
+            "center",
+          ),
+        );
+      }
+
+      // ------------------------------------------------------------ verdicts
+      function renderVerdicts() {
+        const set = (id, marks) => {
+          document.getElementById(id).innerHTML = marks
+            .map(
+              ([ok, text]) =>
+                `<span class="mark ${ok ? "pass" : "fail"}">${ok ? "passes" : "fails"}</span><span>${text}</span>`,
+            )
+            .join("<br />");
+        };
+        // Numbers below are measured in this frame at 20 atoms, not estimated.
+        set("v-stepper", [
+          [
+            true,
+            "(a) The stage never overflows at any atom count — one atom, one screen. The spine holds all 20 rows without scrolling at all, and scrolls itself (not the page) past ~24. (b) Degrades to the summary in place, same frame. (c) Reuses thinking → settled unchanged.",
+          ],
+        ]);
+        set("v-buildup", [
+          [
+            false,
+            "(a) At 20 atoms the canvas measures 2,944px across a 1,122px frame — 13 depth columns, 1,822px of horizontal scroll — with card text already down at 12.5px. You cannot see the shape and read the atoms at the same time, which was the format's whole promise. Genuinely lovely at five atoms.",
+          ],
+        ]);
+        set("v-prose", [
+          [
+            false,
+            "(a) 3.1 screens of continuous scroll with no fixed frame of reference; the greyed-back remainder reads as a rendering fault rather than as pacing. (b) Free — it is already prose. But that is also the deeper problem: it is READ view with opacity, so it adds a mode without adding a way of seeing.",
+          ],
+        ]);
+      }
+
+      // ---------------------------------------------------------------- glue
+      function renderAll() {
+        renderStepper();
+        renderBuildup();
+        renderProse();
+      }
+
+      document.getElementById("t-count").addEventListener("click", (e) => {
+        state.count = state.count === 20 ? 5 : 20;
+        e.currentTarget.textContent = `${state.count} atoms`;
+        e.currentTarget.setAttribute(
+          "aria-pressed",
+          String(state.count === 20),
+        );
+        renderAll();
+      });
+      document.getElementById("t-degrade").addEventListener("click", (e) => {
+        state.degraded = !state.degraded;
+        e.currentTarget.setAttribute("aria-pressed", String(state.degraded));
+        renderAll();
+      });
+
+      // keyboard: whichever frame has focus
+      const targets = [
+        ["f-stepper", stepper, renderStepper],
+        ["f-buildup", buildup, renderBuildup],
+        ["f-prose", prose, renderProse],
+      ];
+      for (const [id, model, render] of targets) {
+        document.getElementById(id).addEventListener("keydown", (e) => {
+          const list = atoms();
+          if (e.key === "ArrowRight" || e.key === " ") {
+            model.i = Math.min(model.i + 1, list.length - 1);
+          } else if (e.key === "ArrowLeft") {
+            model.i = Math.max(model.i - 1, 0);
+          } else if (id === "f-stepper" && /^[1-9]$/.test(e.key)) {
+            const cur = list[stepper.i];
+            if (cur.kind === "check") {
+              stepper.answered.set(cur.id, Number(e.key) - 1);
+            }
+          } else {
+            return;
+          }
+          e.preventDefault();
+          render();
+        });
+      }
+
+      renderAll();
+      renderVerdicts();
+    </script>
+  </body>
+</html>

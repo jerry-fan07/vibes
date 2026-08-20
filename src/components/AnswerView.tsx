@@ -6,6 +6,9 @@
  * speculative dotted, so the three statuses survive greyscale, colour-blind
  * vision and a bad projector (§8).
  *
+ * The control row underneath carries the two structure affordances: BOARD
+ * (the claim x-ray, R1) and WALK (the walkthrough, R2).
+ *
  * Anchors are character offsets into `message.text`, which is rendered as a
  * sequence of paragraphs. So the work here is a coordinate transform: walk the
  * paragraphs carrying their global start offset, and for each one emit the
@@ -23,6 +26,9 @@ interface AnswerViewProps {
   boardOpen: boolean;
   onToggleBoard(): void;
   onAnnotate(): void;
+  walkOpen: boolean;
+  onToggleWalk(): void;
+  onExplain(): void;
 }
 
 interface Para {
@@ -111,6 +117,9 @@ export function AnswerView({
   boardOpen,
   onToggleBoard,
   onAnnotate,
+  walkOpen,
+  onToggleWalk,
+  onExplain,
 }: AnswerViewProps) {
   const refused = message.stop.reason === "refusal";
   const claims = message.claimSet?.claims ?? [];
@@ -172,6 +181,39 @@ export function AnswerView({
         ) : (
           <button type="button" className="control-affordance" onClick={onAnnotate}>
             x-ray unavailable · retry
+          </button>
+        )}
+
+        {/* WALK is available on every substantive answer and *promoted* when
+            pass B flagged it explanatory — §15.2 resolved as "both"
+            (docs/walkthrough-spike.md §3). A model-gated affordance would be
+            invisible exactly when the model's judgment is wrong. */}
+        {refused || message.text.length === 0 ? null : message.explanation ===
+          "none" ? (
+          <button
+            type="button"
+            className={
+              "control-affordance" +
+              (message.claimSet?.isExplanatory ? " is-promoted" : "")
+            }
+            onClick={onExplain}
+          >
+            walk me through
+          </button>
+        ) : message.explanation === "running" ? (
+          <span className="control-affordance is-quiet">assembling…</span>
+        ) : message.explanation === "done" ? (
+          <button
+            type="button"
+            className="control-affordance control-toggle"
+            aria-pressed={walkOpen}
+            onClick={onToggleWalk}
+          >
+            {walkOpen ? "READ" : "WALK"}
+          </button>
+        ) : (
+          <button type="button" className="control-affordance" onClick={onExplain}>
+            walkthrough unavailable · retry
           </button>
         )}
 

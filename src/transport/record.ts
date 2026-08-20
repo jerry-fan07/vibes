@@ -13,6 +13,8 @@ import type {
   AnnotateRequest,
   AnswerRequest,
   ClaimEvent,
+  ExplainEvent,
+  ExplainRequest,
   FixtureScript,
   ModelTransport,
   StreamEvent,
@@ -40,6 +42,7 @@ export function createRecordingTransport(inner: ModelTransport): ModelTransport 
       })),
       answer: [],
       annotation: [],
+      walkthrough: [],
     };
     return current;
   }
@@ -49,7 +52,7 @@ export function createRecordingTransport(inner: ModelTransport): ModelTransport 
     window.__vibesRecordings.push(script);
     // eslint-disable-next-line no-console
     console.info(
-      `[vibes:record] captured "${script.id}" (${script.answer.length} answer events, ${script.annotation.length} annotation events) — window.__vibesRecordings`,
+      `[vibes:record] captured "${script.id}" (${script.answer.length} answer events, ${script.annotation.length} annotation events, ${script.walkthrough?.length ?? 0} walkthrough events) — window.__vibesRecordings`,
       JSON.stringify(script),
     );
   }
@@ -74,6 +77,21 @@ export function createRecordingTransport(inner: ModelTransport): ModelTransport 
       for await (const event of inner.annotate(req)) {
         const now = performance.now();
         script?.annotation.push({ delayMs: Math.round(now - lastAt), event });
+        lastAt = now;
+        yield event;
+      }
+      if (script) publish(script);
+    },
+
+    async *explain(req: ExplainRequest): AsyncIterable<ExplainEvent> {
+      // Explain is captured onto whichever script is current, and republishes
+      // it: annotate() has usually already published a walkthrough-less copy,
+      // and the second publish is the one worth keeping.
+      const script = current;
+      let lastAt = performance.now();
+      for await (const event of inner.explain(req)) {
+        const now = performance.now();
+        script?.walkthrough?.push({ delayMs: Math.round(now - lastAt), event });
         lastAt = now;
         yield event;
       }

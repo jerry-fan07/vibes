@@ -17,6 +17,7 @@ import {
   DEFAULT_SETTINGS,
   estimateUsd,
   newId,
+  type AnswerBlock,
   type AssistantMessage,
   type AttachedDocument,
   type AuraState,
@@ -26,6 +27,7 @@ import {
   type LedgerEntry,
   type Message,
   type RawClaim,
+  type RawStep,
   type Settings,
   type StopInfo,
   type UnresolvedQuestion,
@@ -38,6 +40,7 @@ import type { VibesStorage } from "./storage/types";
 import { openStorage } from "./storage/indexeddb";
 import { memoryStorage } from "./storage/memory";
 import { buildClaimSet } from "./claims/process";
+import { buildWalkthrough } from "./explain/process";
 import { computeSources, validateUpload } from "./app/evidence";
 import { createAuraController } from "./aura/auraController";
 import type { AuraController } from "./aura/types";
@@ -68,6 +71,11 @@ const PdfPageViewer = lazy(() =>
     default: m.PdfPageViewer,
   })),
 );
+// WALK is a third mode alongside READ/BOARD and, like BOARD, is not in first
+// paint (§9.3).
+const Walk = lazy(() =>
+  import("./components/Walk").then((m) => ({ default: m.Walk })),
+);
 
 const KEY_STORAGE = "vibes:key";
 const FIXTURE_FLAG = "vibes:fixture";
@@ -96,6 +104,7 @@ export function App() {
   const [auraState, setAuraState] = useState<AuraState>("idle");
   const [liveText, setLiveText] = useState("");
   const [boardFor, setBoardFor] = useState<string | null>(null);
+  const [walkFor, setWalkFor] = useState<string | null>(null);
   const [selectedClaim, setSelectedClaim] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<string | null>(null);
   const [pdfView, setPdfView] = useState<{
@@ -122,6 +131,7 @@ export function App() {
   const streamRef = useRef<StreamingAnswerHandle | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const lastLiveFlush = useRef(0);
+  const lastProseFlush = useRef(0);
 
   const fixture = transportRef.current
     ? isFixtureMode(transportRef.current)
@@ -332,6 +342,7 @@ export function App() {
       setStreaming(true);
       setAuraState("thinking");
       setBoardFor(null);
+      setWalkFor(null);
       streamRef.current?.clear();
       streamRef.current?.setNote("thinking");
 
@@ -432,6 +443,7 @@ export function App() {
         raw: assembler.raw,
         createdAt: Date.now(),
         annotation: "none",
+        explanation: "none",
       };
       conv = { ...conv, messages: [...conv.messages, answer] };
       setConversation(conv);
@@ -476,8 +488,9 @@ export function App() {
 
       updateMessage(message.id, (m) => ({ ...m, annotation: "running" }));
 
-      const rawClaims: RawClaim[] = [];
-      const unresolved: UnresolvedQuestion[] = [];
+      let rawClaims: RawClaim[] = [];
+      let unresolved: UnresolvedQuestion[] = [];
+      let isExplanatory: boolean | undefined;
       const rebuild = () =>
         buildClaimSet(
           message.id,
@@ -485,6 +498,7 @@ export function App() {
           message.blocks,
           rawClaims,
           unresolved,
+          isExplanatory,
         );
 
       try {
@@ -496,10 +510,22 @@ export function App() {
         });
         for await (const ev of events) {
           switch (ev.type) {
+            case "restart":
+              // The truncation retry regenerates the whole document, so drop
+              // the partial attempt rather than concatenating the two.
+              rawClaims = [];
+              unresolved = [];
+              isExplanatory = undefined;
+              updateMessage(message.id, (m) => ({ ...m, claimSet: rebuild() }));
+              break;
             case "claim":
               rawClaims.push(ev.claim);
               updateMessage(message.id, (m) => ({ ...m, claimSet: rebuild() }));
               soundRef.current?.strike();
+              break;
+            case "explanatory":
+              isExplanatory = ev.value;
+              updateMessage(message.id, (m) => ({ ...m, claimSet: rebuild() }));
               break;
             case "unresolved":
               unresolved.push(ev.item);
@@ -529,6 +555,149 @@ export function App() {
     },
     [conversation, settings, updateMessage, appendLedger],
   );
+
+  // --------------------------------------------------------------- explain
+  /**
+   * The R2 explain pass (§9.2). Structurally annotate()'s sibling — same
+   * streamed-structure-into-a-rebuilt-object shape — with one extra wrinkle:
+   * on the evidence path the transport first streams *fresh prose*, and the
+   * steps then anchor into that rather than into the answer. Which base
+   * applies is decided here, by whether any prose arrived.
+   */
+  const explain = useCallback(
+    async (message: AssistantMessage, conv?: Conversation) => {
+      const transport = transportRef.current;
+      if (!transport) return;
+      const c = conv ?? conversation;
+      const idx = c.messages.findIndex((m) => m.id === message.id);
+      const question =
+        [...c.messages.slice(0, Math.max(idx, 0))]
+          .reverse()
+          .find((m) => m.role === "user")?.text ?? "";
+
+      updateMessage(message.id, (m) => ({ ...m, explanation: "running" }));
+      // Open WALK straight away: the prose and then the spine assemble in
+      // front of the reader, the same way the board paints in.
+      setBoardFor(null);
+      setWalkFor(message.id);
+      void ensureSound();
+
+      let rawSteps: RawStep[] = [];
+      let summary = "";
+      let proseText = "";
+      let proseBlocks: AnswerBlock[] = [];
+
+      const rebuild = () => {
+        const fromEvidence = proseText.length > 0;
+        return buildWalkthrough(
+          message.id,
+          fromEvidence ? proseText : message.text,
+          fromEvidence ? proseBlocks : message.blocks,
+          rawSteps,
+          summary,
+          message.claimSet,
+          fromEvidence,
+        );
+      };
+      const flush = () =>
+        updateMessage(message.id, (m) => ({ ...m, walkthrough: rebuild() }));
+
+      try {
+        const events = transport.explain({
+          // Only the history up to and including this answer — explaining an
+          // older turn must not replay the turns that came after it.
+          messages: c.messages.slice(0, idx + 1),
+          documents: c.documents,
+          answerId: message.id,
+          question,
+          answerText: message.text,
+          citations: message.blocks.flatMap((b) => b.citations),
+          claims: (message.claimSet?.claims ?? []).map((cl) => ({
+            id: cl.id,
+            text: cl.text,
+          })),
+          model: settings.explainModel,
+        });
+        for await (const ev of events) {
+          switch (ev.type) {
+            case "restart":
+              rawSteps = [];
+              summary = "";
+              flush();
+              break;
+            case "prose": {
+              proseText += ev.text;
+              // Throttled like the live region: the prose is readable while
+              // it arrives without a React update per token.
+              const now = performance.now();
+              if (now - lastProseFlush.current > 220) {
+                lastProseFlush.current = now;
+                flush();
+              }
+              break;
+            }
+            case "prose_block":
+              proseBlocks.push({
+                start: ev.start,
+                end: ev.end,
+                citations: ev.citations,
+              });
+              break;
+            case "structuring":
+              flush();
+              break;
+            case "step":
+              rawSteps.push(ev.step);
+              flush();
+              soundRef.current?.strike();
+              break;
+            case "summary":
+              summary = ev.text;
+              flush();
+              break;
+            case "usage":
+              appendLedger(c.id, "explain", settings.explainModel, ev.usage);
+              break;
+            case "done": {
+              const ok = ev.outcome !== "error" && rawSteps.length > 0;
+              const built = rebuild();
+              updateMessage(message.id, (m) => ({
+                ...m,
+                // Prose with no structure is still worth keeping — it is the
+                // degradation surface, and better than the summary (§4.4).
+                walkthrough:
+                  ok || proseText.length > 0 ? built : m.walkthrough,
+                explanation: ok ? "done" : "unavailable",
+              }));
+              if (!ok) {
+                setNotice(
+                  ev.message
+                    ? `Walkthrough unavailable — ${ev.message}`
+                    : "Walkthrough unavailable.",
+                );
+              }
+              break;
+            }
+            default:
+              break;
+          }
+        }
+      } catch {
+        updateMessage(message.id, (m) => ({
+          ...m,
+          explanation: "unavailable",
+        }));
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [conversation, settings, updateMessage, appendLedger, ensureSound],
+  );
+
+  /** WALK's sound vocabulary (§6) and its screen-reader announcements both
+   * belong to the app: the player stays free of side effects. */
+  const walkFigure = useCallback((figure: "advance" | "resolve" | "wrong") => {
+    soundRef.current?.figure(figure);
+  }, []);
 
   // ---------------------------------------------------------------- attach
   const attach = useCallback(
@@ -594,6 +763,7 @@ export function App() {
     setConversation(conv);
     setLedger([]);
     setBoardFor(null);
+    setWalkFor(null);
     setSelectedClaim(null);
     setSourceFilter(null);
     setTokenEstimate(null);
@@ -732,6 +902,16 @@ export function App() {
     };
   }, [conversation, claimSets, fixture, streaming]);
 
+  const walkMessage = useMemo(
+    () =>
+      walkFor
+        ? (conversation.messages.find(
+            (m) => m.id === walkFor && m.role === "assistant",
+          ) as AssistantMessage | undefined)
+        : undefined,
+    [walkFor, conversation],
+  );
+
   const boardMessage = useMemo(
     () =>
       boardFor
@@ -780,6 +960,7 @@ export function App() {
 
   const askUnresolved = useCallback((q: string) => {
     setBoardFor(null);
+    setWalkFor(null);
     setSelectedClaim(null);
     setPrefill(q);
   }, []);
@@ -919,7 +1100,26 @@ export function App() {
         </aside>
 
         <main className="main">
-          {boardMessage?.claimSet ? (
+          {walkMessage?.walkthrough ? (
+            <div className="board-wrap">
+              <div className="board-head mono">
+                <button onClick={() => setWalkFor(null)}>← READ</button>
+                <span>walkthrough</span>
+              </div>
+              <Suspense fallback={<div className="mono">…</div>}>
+                <Walk
+                  walkthrough={walkMessage.walkthrough}
+                  claimSet={walkMessage.claimSet}
+                  streamingIn={walkMessage.explanation === "running"}
+                  onExit={() => setWalkFor(null)}
+                  onSelectClaim={setSelectedClaim}
+                  onOpenCitation={openCitation}
+                  onFigure={walkFigure}
+                  onAnnounce={setLiveText}
+                />
+              </Suspense>
+            </div>
+          ) : boardMessage?.claimSet ? (
             <div className="board-wrap">
               <div className="board-head mono">
                 <button onClick={() => setBoardFor(null)}>← READ</button>
@@ -946,10 +1146,17 @@ export function App() {
                     selectedClaim={selectedClaim}
                     onSelectClaim={setSelectedClaim}
                     boardOpen={boardFor === m.id}
-                    onToggleBoard={() =>
-                      setBoardFor((b) => (b === m.id ? null : m.id))
-                    }
+                    onToggleBoard={() => {
+                      setWalkFor(null);
+                      setBoardFor((b) => (b === m.id ? null : m.id));
+                    }}
                     onAnnotate={() => void annotate(m)}
+                    walkOpen={walkFor === m.id}
+                    onToggleWalk={() => {
+                      setBoardFor(null);
+                      setWalkFor((w) => (w === m.id ? null : m.id));
+                    }}
+                    onExplain={() => void explain(m)}
                   />
                   {m.stop.reason !== "refusal" && m.text.length > 0 && (
                     <div className="export-row mono">

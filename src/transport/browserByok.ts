@@ -9,6 +9,11 @@
  *                     citations and output_config.format are mutually
  *                     exclusive (§3.3, verified against current docs).
  * Pass B  (annotate): strict JSON schema, low effort, no documents.
+ * Explain (explain):  R2 (§9.2). With no documents attached it is a single
+ *                     structured call over the answer. With documents it is
+ *                     two passes for the same §3.3 reason as above — and its
+ *                     first pass is literally `stream()`, so the cached
+ *                     document prefix still hits.
  *
  * Caching (§3.5): byte-stable system prompt (breakpoint), documents in the
  * stable prefix of the first user turn with a 1-hour-TTL breakpoint, and a
@@ -27,10 +32,18 @@ import type {
 } from "../lib/types";
 import { ANNOTATE_SYSTEM, ANSWER_SYSTEM, CLAIM_SCHEMA } from "../claims/schema";
 import { ClaimStreamParser } from "../claims/streamParser";
+import {
+  EXPLAIN_PROSE_INSTRUCTION,
+  EXPLAIN_SCHEMA,
+  EXPLAIN_SYSTEM,
+} from "../explain/schema";
+import { ExplainStreamParser } from "../explain/streamParser";
 import type {
   AnnotateRequest,
   AnswerRequest,
   ClaimEvent,
+  ExplainEvent,
+  ExplainRequest,
   ModelTransport,
   StreamEvent,
 } from "./types";
@@ -40,6 +53,7 @@ const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 const MAX_CONTINUATIONS = 5;
 const ANSWER_MAX_TOKENS = 32_000;
 const ANNOTATE_MAX_TOKENS = 16_000;
+const EXPLAIN_MAX_TOKENS = 16_000;
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -64,6 +78,16 @@ function addUsage(into: Usage, u: unknown): void {
   into.cacheCreationInputTokens += num(raw.cache_creation_input_tokens);
   const st = raw.server_tool_use as Record<string, unknown> | undefined;
   if (st) into.webSearchRequests += num(st.web_search_requests);
+}
+
+/** Add one already-normalised Usage into another — the explain pass sums a
+ * `stream()` call's usage with its own structuring call's. */
+function mergeUsage(into: Usage, u: Usage): void {
+  into.inputTokens += u.inputTokens;
+  into.outputTokens += u.outputTokens;
+  into.cacheReadInputTokens += u.cacheReadInputTokens;
+  into.cacheCreationInputTokens += u.cacheCreationInputTokens;
+  into.webSearchRequests += u.webSearchRequests;
 }
 
 function num(v: unknown): number {
@@ -190,6 +214,21 @@ function passAParams(req: AnswerRequest): Record<string, unknown> {
   };
 }
 
+/** Render pass-A citations as the flat list both structured passes classify
+ * against. They never re-read the documents (§3.3) — this is all the
+ * provenance they get. */
+function citationLines(citations: Citation[]): string[] {
+  return citations.map((c) => {
+    if (c.kind === "page") {
+      return `- [${c.documentTitle} p.${c.startPage}${c.endPage !== c.startPage ? `-${c.endPage}` : ""}] "${c.citedText}"`;
+    }
+    if (c.kind === "char") {
+      return `- [${c.documentTitle}] "${c.citedText}"`;
+    }
+    return `- [web: ${c.title} — ${c.url}]${c.citedText ? ` "${c.citedText}"` : ""}`;
+  });
+}
+
 function hasUserTurn(messages: Message[]): boolean {
   return messages.some((m) => m.role === "user");
 }
@@ -234,7 +273,12 @@ export function createBrowserByokTransport(apiKey: string): ModelTransport {
     maxRetries: 2,
   });
 
-  return {
+  // Named so `explain()` can reuse `stream()` verbatim on the evidence path.
+  // That reuse is load-bearing, not tidiness: a bespoke prompt or message
+  // shape there would miss the cached document prefix, which is the §14
+  // "document cost surprises the user on their own key" risk
+  // (docs/walkthrough-spike.md §4.3).
+  const transport: ModelTransport = {
     name: "browser-byok",
 
     async *stream(req: AnswerRequest): AsyncIterable<StreamEvent> {
@@ -400,28 +444,23 @@ export function createBrowserByokTransport(apiKey: string): ModelTransport {
 
     async *annotate(req: AnnotateRequest): AsyncIterable<ClaimEvent> {
       yield { type: "start" };
-      const citationLines = req.citations.map((c) => {
-        if (c.kind === "page") {
-          return `- [${c.documentTitle} p.${c.startPage}${c.endPage !== c.startPage ? `-${c.endPage}` : ""}] "${c.citedText}"`;
-        }
-        if (c.kind === "char") {
-          return `- [${c.documentTitle}] "${c.citedText}"`;
-        }
-        return `- [web: ${c.title} — ${c.url}]${c.citedText ? ` "${c.citedText}"` : ""}`;
-      });
+      const lines = citationLines(req.citations);
 
       const userText = [
         `<question>\n${req.question}\n</question>`,
         `<answer>\n${req.answerText}\n</answer>`,
-        `<citations>\n${citationLines.length > 0 ? citationLines.join("\n") : "(none — the answer carried no citations)"}\n</citations>`,
+        `<citations>\n${lines.length > 0 ? lines.join("\n") : "(none — the answer carried no citations)"}\n</citations>`,
       ].join("\n\n");
 
       const usage = emptyUsage();
-      const parser = new ClaimStreamParser();
 
+      // A fresh parser per attempt: the retry regenerates the whole document,
+      // so feeding its tokens into the truncated attempt's buffer would leave
+      // the scanner reading one response's opening brace against another's.
       const attempt = async function* (
         maxTokens: number,
       ): AsyncGenerator<ClaimEvent, "ok" | "truncated" | "refused" | "error"> {
+        const parser = new ClaimStreamParser();
         const stream = client.messages.stream(
           {
             model: req.model,
@@ -454,6 +493,9 @@ export function createBrowserByokTransport(apiKey: string): ModelTransport {
             for (const c of items.claims) yield { type: "claim", claim: c };
             for (const u of items.unresolved)
               yield { type: "unresolved", item: u };
+            if (items.isExplanatory !== undefined) {
+              yield { type: "explanatory", value: items.isExplanatory };
+            }
           } else if (event.type === "message_delta") {
             addUsage(usage, (event as { usage?: unknown }).usage);
           }
@@ -462,19 +504,188 @@ export function createBrowserByokTransport(apiKey: string): ModelTransport {
         const tail = parser.finish();
         for (const c of tail.claims) yield { type: "claim", claim: c };
         for (const u of tail.unresolved) yield { type: "unresolved", item: u };
+        if (tail.isExplanatory !== undefined) {
+          yield { type: "explanatory", value: tail.isExplanatory };
+        }
         if (final.stop_reason === "max_tokens") return "truncated";
         if (final.stop_reason === "refusal") return "refused";
         return "ok";
       };
 
       try {
-        let gen = attempt(ANNOTATE_MAX_TOKENS);
-        let outcome = yield* gen;
+        let outcome = yield* attempt(ANNOTATE_MAX_TOKENS);
         if (outcome === "truncated") {
           // One retry with more room (§4.4) — realistic pass-B failures are
           // truncation/refusal, not malformed JSON (constrained decoding).
-          gen = attempt(ANNOTATE_MAX_TOKENS * 2);
-          outcome = yield* gen;
+          yield { type: "restart" };
+          outcome = yield* attempt(ANNOTATE_MAX_TOKENS * 2);
+        }
+        yield { type: "usage", usage };
+        yield { type: "done", outcome };
+      } catch (err) {
+        yield { type: "usage", usage };
+        yield {
+          type: "done",
+          outcome: "error",
+          message: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+
+    async *explain(req: ExplainRequest): AsyncIterable<ExplainEvent> {
+      yield { type: "start" };
+      const usage = emptyUsage();
+      // Which path applies is a property of the evidence, not of the caller
+      // (§9.2): with nothing attached there is nothing new to cite, so one
+      // structured call over the answer suffices.
+      const fromEvidence = req.documents.length > 0;
+      let prose = req.answerText;
+
+      try {
+        if (fromEvidence) {
+          // ---- Pass A: fresh, cited explanatory prose --------------------
+          // Deliberately an ordinary stream() call: same ANSWER_SYSTEM, same
+          // document prefix, same history, plus one byte-stable instruction
+          // turn. Anything bespoke here would miss the 1h document cache and
+          // charge the user full price for re-reading their own lease
+          // (docs/walkthrough-spike.md §4.3).
+          const instruction: Message = {
+            id: `${req.answerId}-explain`,
+            role: "user",
+            text: EXPLAIN_PROSE_INSTRUCTION,
+            createdAt: 0,
+          };
+          let text = "";
+          let stop: StopInfo = { reason: "end_turn" };
+          for await (const ev of transport.stream({
+            messages: [...req.messages, instruction],
+            documents: req.documents,
+            model: req.model,
+            // No searching. The job is to re-read what is attached, not to go
+            // and find more — and the user did not ask a question here, so an
+            // unbounded research turn would be spending their money on a
+            // button press.
+            webSearch: false,
+            maxSearches: 0,
+            signal: req.signal,
+          })) {
+            switch (ev.type) {
+              case "text":
+                text += ev.text;
+                yield { type: "prose", text: ev.text };
+                break;
+              case "block":
+                yield {
+                  type: "prose_block",
+                  start: ev.start,
+                  end: ev.end,
+                  citations: ev.citations,
+                };
+                break;
+              case "usage":
+                mergeUsage(usage, ev.usage);
+                break;
+              case "done":
+                stop = ev.stop;
+                break;
+              default:
+                break;
+            }
+          }
+
+          if (stop.reason === "refusal") {
+            yield { type: "usage", usage };
+            yield { type: "done", outcome: "refused" };
+            return;
+          }
+          if (stop.reason === "error") {
+            yield { type: "usage", usage };
+            yield { type: "done", outcome: "error", message: stop.message };
+            return;
+          }
+          if (text.trim().length === 0) {
+            yield { type: "usage", usage };
+            yield {
+              type: "done",
+              outcome: "error",
+              message: "the explanation pass returned no prose",
+            };
+            return;
+          }
+          // A truncated explanation is still worth structuring — the steps
+          // simply cover less of it, and the prose is on screen either way.
+          prose = text;
+          yield { type: "structuring" };
+        }
+
+        // ---- Structuring pass: the schema, over whichever prose we hold ---
+        const lines = citationLines(req.citations);
+        const claimLines = req.claims.map((c) => `- [${c.id}] ${c.text}`);
+        const userText = [
+          `<question>\n${req.question}\n</question>`,
+          `<source_text>\n${prose}\n</source_text>`,
+          `<citations>\n${lines.length > 0 ? lines.join("\n") : "(none — this answer carried no citations)"}\n</citations>`,
+          `<claims>\n${claimLines.length > 0 ? claimLines.join("\n") : "(none — this answer has not been annotated)"}\n</claims>`,
+        ].join("\n\n");
+
+        const attempt = async function* (
+          maxTokens: number,
+        ): AsyncGenerator<ExplainEvent, "ok" | "truncated" | "refused" | "error"> {
+          const parser = new ExplainStreamParser();
+          const stream = client.messages.stream(
+            {
+              model: req.model,
+              max_tokens: maxTokens,
+              system: [
+                {
+                  type: "text",
+                  text: EXPLAIN_SYSTEM,
+                  cache_control: { type: "ephemeral" },
+                },
+              ],
+              messages: [{ role: "user", content: userText }],
+              output_config: {
+                format: { type: "json_schema", schema: EXPLAIN_SCHEMA },
+                // Shares pass B's profile (§7): mechanical structuring over
+                // text that already exists.
+                effort: "low",
+              },
+            } as never,
+            { signal: req.signal },
+          );
+          for await (const event of stream as AsyncIterable<{
+            type: string;
+            delta?: { type?: string; text?: string };
+            usage?: unknown;
+          }>) {
+            if (
+              event.type === "content_block_delta" &&
+              event.delta?.type === "text_delta"
+            ) {
+              const items = parser.push(event.delta.text ?? "");
+              for (const step of items.steps) yield { type: "step", step };
+              if (items.summary !== undefined) {
+                yield { type: "summary", text: items.summary };
+              }
+            } else if (event.type === "message_delta") {
+              addUsage(usage, (event as { usage?: unknown }).usage);
+            }
+          }
+          const final = await stream.finalMessage();
+          const tail = parser.finish();
+          for (const step of tail.steps) yield { type: "step", step };
+          if (tail.summary !== undefined) {
+            yield { type: "summary", text: tail.summary };
+          }
+          if (final.stop_reason === "max_tokens") return "truncated";
+          if (final.stop_reason === "refusal") return "refused";
+          return "ok";
+        };
+
+        let outcome = yield* attempt(EXPLAIN_MAX_TOKENS);
+        if (outcome === "truncated") {
+          yield { type: "restart" };
+          outcome = yield* attempt(EXPLAIN_MAX_TOKENS * 2);
         }
         yield { type: "usage", usage };
         yield { type: "done", outcome };
@@ -575,4 +786,6 @@ export function createBrowserByokTransport(apiKey: string): ModelTransport {
       }
     },
   };
+
+  return transport;
 }

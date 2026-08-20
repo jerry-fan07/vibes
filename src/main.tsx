@@ -13,6 +13,7 @@ import "./styles/base.css";
 import "./styles/aura.css";
 import "./styles/transcript.css";
 import "./styles/board.css";
+import "./styles/walk.css";
 import "./styles/evidence.css";
 import "./styles/responsive.css";
 

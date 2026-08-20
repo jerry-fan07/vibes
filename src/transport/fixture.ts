@@ -11,6 +11,8 @@ import type {
   AnnotateRequest,
   AnswerRequest,
   ClaimEvent,
+  ExplainEvent,
+  ExplainRequest,
   FixtureScript,
   ModelTransport,
   StreamEvent,
@@ -40,6 +42,23 @@ export function setFixtureSpeed(x: number): void {
   fixtureSpeed = x;
 }
 
+/** Replays of a *finished* answer (annotate, explain) have to find the script
+ * that answer came from — the user may have scrolled back to an earlier turn.
+ * Match on a distinctive chunk of the answer text; fall back to the script
+ * most recently streamed. */
+function matchScript(answerText: string): FixtureScript | null {
+  return (
+    FIXTURES.find((f) =>
+      f.answer.some(
+        (e) =>
+          e.event.type === "text" &&
+          e.event.text.trim().length > 10 &&
+          answerText.includes(e.event.text.trim()),
+      ),
+    ) ?? null
+  );
+}
+
 export function createFixtureTransport(): ModelTransport & {
   /** The documents the picked script expects — the app shell surfaces these
    * in the evidence rail when a fixture conversation starts. */
@@ -61,22 +80,24 @@ export function createFixtureTransport(): ModelTransport & {
     },
 
     async *annotate(req: AnnotateRequest): AsyncIterable<ClaimEvent> {
-      const script =
-        last ??
-        FIXTURES.find((f) => req.answerText.startsWith("")) ??
-        FIXTURES[0];
-      // Annotation replays the script the answer came from; if the app asks
-      // to annotate a different fixture answer, match it by answer text.
-      const match =
-        FIXTURES.find((f) =>
-          f.answer.some(
-            (e) =>
-              e.event.type === "text" &&
-              req.answerText.includes(e.event.text.trim()) &&
-              e.event.text.trim().length > 10,
-          ),
-        ) ?? script;
+      const match = matchScript(req.answerText) ?? last ?? FIXTURES[0];
       for (const { delayMs, event } of match.annotation) {
+        await sleep(delayMs / fixtureSpeed, req.signal);
+        yield event;
+      }
+    },
+
+    async *explain(req: ExplainRequest): AsyncIterable<ExplainEvent> {
+      const script = matchScript(req.answerText) ?? last;
+      if (!script?.walkthrough) {
+        // Honest unavailability rather than a fabricated walkthrough: the
+        // WALK affordance then shows "unavailable · retry", which is a real
+        // state the live path can reach too (§4.4).
+        yield { type: "start" };
+        yield { type: "done", outcome: "error", message: "no fixture walkthrough" };
+        return;
+      }
+      for (const { delayMs, event } of script.walkthrough) {
         await sleep(delayMs / fixtureSpeed, req.signal);
         yield event;
       }

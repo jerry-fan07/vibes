@@ -52,6 +52,35 @@ const SCALES: Record<AuraState, number[]> = {
 /** A minor pentatonic, the arpeggio's home. */
 const ARP = [57, 60, 62, 64, 67, 69, 72, 74];
 
+/**
+ * Walkthrough figures (§6, designed in the phase-8 spike). Notes only — they
+ * run through `playNote` exactly as strikes do, so this adds no nodes, no
+ * scheduling machinery, and nothing to tear down.
+ *
+ * Written against C major pentatonic rather than the current state's scale:
+ * a walkthrough is its own small key, and it should not change colour
+ * underneath the reader when the aura settles mid-step.
+ */
+const FIGURES: Record<"advance" | "resolve" | "wrong", number[]> = {
+  // C4 → G4: rising, open, unfinished
+  advance: [60, 67],
+  // G4 → E4 → C3: the same shape turning home, an octave down
+  resolve: [67, 64, 48],
+  // a single major second, unresolved and quiet
+  wrong: [62],
+};
+
+/** Per-figure note spacing and peak velocity. `wrong` is deliberately the
+ * quietest thing the engine can say. */
+const FIGURE_SHAPE: Record<
+  "advance" | "resolve" | "wrong",
+  { gapS: number; velocity: number }
+> = {
+  advance: { gapS: 0.085, velocity: 0.55 },
+  resolve: { gapS: 0.13, velocity: 0.7 },
+  wrong: { gapS: 0, velocity: 0.32 },
+};
+
 /** Drone root (midi) + lowpass cutoff per state: darker idle, open thinking. */
 const DRONE: Record<AuraState, { root: number; cutoff: number }> = {
   idle: { root: 45, cutoff: 400 },
@@ -333,6 +362,16 @@ export function createSoundEngine(): SoundEngine {
     strike() {
       if (!ctx) return;
       playNote(midi(pick(SCALES[state])), ctx.currentTime + 0.01, 0.7);
+    },
+
+    figure(kind) {
+      if (!ctx) return;
+      const notes = FIGURES[kind];
+      const { gapS, velocity } = FIGURE_SHAPE[kind];
+      const t0 = ctx.currentTime + 0.01;
+      for (let i = 0; i < notes.length; i++) {
+        playNote(midi(notes[i]), t0 + i * gapS, velocity - i * 0.05);
+      }
     },
 
     setMuted(next: boolean) {

@@ -3,75 +3,19 @@
  * response, so underlines and the board paint in as pass-B tokens arrive
  * (§2.3 — annotate() streams; a Promise<ClaimSet> can't do that).
  *
- * Constrained decoding means the final text is guaranteed-valid JSON matching
- * CLAIM_SCHEMA; mid-stream we only ever see a *prefix* of it. Strategy: on
- * each push, rescan the buffer with a small string-aware scanner, find the
- * "claims" and "unresolved" arrays, extract each balanced top-level object
- * inside them, and emit the ones not yet emitted. Buffers are a few KB, so
- * the rescan is trivially cheap.
+ * The buffer scanning itself lives in src/lib/jsonScan.ts, shared with the R2
+ * explanation parser — two schemas, one pipeline (§9.2). This file is just
+ * the claim-shaped half: what to look for, and how to validate it.
  */
 
 import type { RawClaim, UnresolvedQuestion } from "../lib/types";
+import { extractArrayObjects, extractBoolean } from "../lib/jsonScan";
 
 interface Extracted {
   claims: RawClaim[];
   unresolved: UnresolvedQuestion[];
-}
-
-function extractArrayObjects(buf: string, key: string): string[] {
-  // find `"key"` at some depth, then its `[`
-  const keyToken = `"${key}"`;
-  let i = findKeyOutsideStrings(buf, keyToken);
-  if (i === -1) return [];
-  i = buf.indexOf("[", i + keyToken.length);
-  if (i === -1) return [];
-
-  const items: string[] = [];
-  let depth = 0;
-  let inString = false;
-  let escape = false;
-  let objStart = -1;
-  for (let p = i + 1; p < buf.length; p++) {
-    const ch = buf[p];
-    if (inString) {
-      if (escape) escape = false;
-      else if (ch === "\\") escape = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      continue;
-    }
-    if (ch === "{") {
-      if (depth === 0) objStart = p;
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-      if (depth === 0 && objStart !== -1) {
-        items.push(buf.slice(objStart, p + 1));
-        objStart = -1;
-      }
-    } else if (ch === "]" && depth === 0) {
-      break; // end of this array
-    }
-  }
-  return items;
-}
-
-/** Index of `token` in `buf` occurring outside any JSON string *value* — good
- * enough here: we look for the first occurrence where the preceding
- * non-whitespace context makes it a key ( `{` or `,` before it). */
-function findKeyOutsideStrings(buf: string, token: string): number {
-  let from = 0;
-  for (;;) {
-    const i = buf.indexOf(token, from);
-    if (i === -1) return -1;
-    let j = i - 1;
-    while (j >= 0 && /\s/.test(buf[j])) j--;
-    if (j < 0 || buf[j] === "{" || buf[j] === ",") return i;
-    from = i + token.length;
-  }
+  /** Present only on the chunk that completes the flag (contract v2). */
+  isExplanatory?: boolean;
 }
 
 function isRawClaim(v: unknown): v is RawClaim {
@@ -104,6 +48,7 @@ export class ClaimStreamParser {
   private buffer = "";
   private emittedClaims = 0;
   private emittedUnresolved = 0;
+  private emittedFlag = false;
 
   /** Feed a text delta; returns items newly completed by this chunk. */
   push(chunk: string): Extracted {
@@ -132,6 +77,14 @@ export class ClaimStreamParser {
       const parsed = tryParse(unresolvedJsons[i]);
       if (isUnresolved(parsed)) out.unresolved.push(parsed);
       this.emittedUnresolved = i + 1;
+    }
+
+    if (!this.emittedFlag) {
+      const flag = extractBoolean(this.buffer, "is_explanatory");
+      if (flag !== null) {
+        out.isExplanatory = flag;
+        this.emittedFlag = true;
+      }
     }
 
     return out;
